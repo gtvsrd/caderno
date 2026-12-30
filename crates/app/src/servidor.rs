@@ -1,6 +1,6 @@
 //! Servidor local: entrega a tela e guarda as notas. Só atende este computador.
 use crate::dados::{Dados, Entrada, Erro, Res, arq_valido};
-use nucleo::texto::{decodifica, ext, id_valido, mime, novo_id};
+use nucleo::texto::{abre_fora, decodifica, ext, id_valido, mime, novo_id};
 use serde_json::{Value, json};
 use std::{
     fs::File,
@@ -29,6 +29,8 @@ pub trait Janela: Send + Sync {
     fn escolher(&self, pasta: bool) -> Option<Vec<PathBuf>>;
     /// Pergunta onde salvar.
     fn salvar_como(&self, nome: &str) -> Option<PathBuf>;
+    /// Abre um arquivo no programa padrão do sistema.
+    fn abrir(&self, p: &Path);
     fn focar(&self);
     fn fechar(&self);
 }
@@ -212,6 +214,14 @@ impl App {
                 let p = self.janela()?.salvar_como(&nome);
                 if let Some(p) = &p { std::fs::copy(d.arquivo(n), p)?; }
                 json_(&json!({ "salvo": p }))
+            }
+            (["abrir", n], Method::Post) if arq_valido(n) && abre_fora(n) => {
+                let p = d.arquivo(n);
+                if !p.is_file() {
+                    return Err(Erro::novo(404, "Arquivo não encontrado"));
+                }
+                self.janela()?.abrir(&p);
+                ok()
             }
             (["focar"], Method::Post) => {
                 self.janela()?.focar();

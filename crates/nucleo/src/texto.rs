@@ -89,6 +89,11 @@ pub fn mime(e: &str) -> &'static str {
         _ => "",
     }
 }
+/// Documentos que podem ser entregues a outro programa. Nada que possa ser executado entra aqui.
+pub fn abre_fora(f: &str) -> bool {
+    matches!(tipo_de(f), "image" | "video" | "audio")
+        || matches!(ext(f).as_str(), "pdf" | "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "odt" | "ods" | "odp" | "rtf" | "epub" | "txt" | "md" | "csv")
+}
 /// `image`, `video`, `audio`, `application` ou vazio.
 pub fn tipo_de(p: &str) -> &'static str {
     mime(&ext(p)).split('/').next().unwrap_or("")

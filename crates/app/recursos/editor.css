@@ -67,3 +67,6 @@ h1.t{outline:0}h1.t:empty::before{content:attr(data-ph);opacity:.35}
 
 .grid td.txt,.props dd{white-space:pre-line}.grid td.txt:not([style]){min-width:200px}.grid th button{display:flex;align-items:center;gap:6px}.grid th button.num{justify-content:flex-end}.grid th .ic svg{width:15px;height:15px}.aa{font-size:13px;font-weight:600;letter-spacing:-.04em}
 .exc p{margin:0 0 12px}.exc code{overflow-wrap:anywhere}.exc p .btn{display:inline-flex;align-items:center;gap:8px}.exc label{display:grid;gap:6px}.btn:disabled{opacity:.45;cursor:default}
+
+@font-face{font-family:"Formulas";src:url(formulas.woff2) format("woff2");font-display:swap}
+math{font-family:"Formulas",math;font-size:1.1em}

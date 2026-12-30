@@ -2343,9 +2343,12 @@ name = "tela"
 version = "1.0.0"
 dependencies = [
  "console_error_panic_hook",
+ "futures-channel",
+ "futures-util",
  "js-sys",
  "math-core",
  "nucleo",
+ "regex",
  "serde",
  "serde_json",
  "wasm-bindgen",
