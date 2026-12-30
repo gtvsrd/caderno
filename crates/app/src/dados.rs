@@ -364,17 +364,18 @@ impl Dados {
             }
             Entrada::Local(ps) => {
                 let nome_de = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Pasta".into());
+                let abre = |p: &Path, e: io::Error| Erro::novo(422, format!("Não consegui ler “{}”: {}", p.display(), if e.kind() == io::ErrorKind::NotFound { "o arquivo não existe.".into() } else { e.to_string() }));
                 let mut l = vec![];
                 for p in &ps {
                     let n = nome_de(p);
                     if p.is_dir() {
-                        junta_pasta(p, &n, &mut l, 0)?
+                        junta_pasta(p, &n, &mut l, 0).map_err(|e| abre(p, e))?
                     } else {
                         if zip(&n) { copias.push((p.clone(), n.clone())) }
                         l.push((p.clone(), n))
                     }
                 }
-                let v = l.par_iter().map(|(p, n)| Ok(Arquivo::de(n, mapa(p)?))).collect::<io::Result<Vec<_>>>()?;
+                let v = l.par_iter().map(|(p, n)| Ok(Arquivo::de(n, mapa(p).map_err(|e| abre(p, e))?))).collect::<Res<Vec<_>>>()?;
                 (v, ps.first().map(|p| nome_de(p)).unwrap_or_default())
             }
         };

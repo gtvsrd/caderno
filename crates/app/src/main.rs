@@ -47,6 +47,10 @@ fn main() -> ExitCode {
         ExitCode::FAILURE
     };
     let (mut pasta, mut porta, mut so_servidor, mut importar) = (pasta_padrao(), 8765u16, cfg!(not(feature = "janela")), None);
+    #[cfg(feature = "janela")]
+    if std::env::args_os().nth(1).is_some_and(|a| a == janela::TEM_PORTAL) {
+        return if janela::tem_portal() { ExitCode::SUCCESS } else { ExitCode::FAILURE };
+    }
     let mut a = std::env::args_os().skip(1);
     while let Some(x) = a.next() {
         match x.to_str().unwrap_or("") {

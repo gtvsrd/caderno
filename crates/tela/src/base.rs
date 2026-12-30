@@ -52,7 +52,9 @@ async fn pedir(m: &str, p: &str, c: Corpo) -> Res<Response> {
         Corpo::Bruto(b) => o.set_body(&b),
     }
     o.set_headers(&h);
-    let r: Response = JsFuture::from(jan().fetch_with_str_and_init(&format!("/api/{p}"), &o)).await?.unchecked_into();
+    let r = JsFuture::from(jan().fetch_with_str_and_init(&format!("/api/{p}"), &o)).await;
+    // O navegador só diz algo como "Load failed", em inglês.
+    let r: Response = r.map_err(|_| Falha::from("O Caderno não respondeu. Verifique se ele continua aberto e tente de novo.".to_string()))?.unchecked_into();
     if r.ok() {
         return Ok(r);
     }

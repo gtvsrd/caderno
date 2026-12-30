@@ -111,8 +111,26 @@ fn seletor(pai: &gtk::ApplicationWindow, guarda: &Aberto, titulo: &str, acao: gt
     guarda.replace(Some(d));
 }
 
+/// Pedido interno: o Caderno se chama com ele para saber se há um seletor de arquivos do ambiente.
+pub const TEM_PORTAL: &str = "--tem-portal";
+/// Há um portal com seletor de arquivos (KDE, GNOME…)? Sem ele, o GTK com `GTK_USE_PORTAL` não abriria nada, sem avisar.
+pub fn tem_portal() -> bool {
+    use gtk::gio::{BusType, Cancellable, DBusCallFlags, bus_get_sync};
+    let nada = None::<&Cancellable>;
+    let Ok(c) = bus_get_sync(BusType::Session, nada) else { return false };
+    let q = ("org.freedesktop.portal.FileChooser", "version").to_variant();
+    c.call_sync(Some("org.freedesktop.portal.Desktop"), "/org/freedesktop/portal/desktop", "org.freedesktop.DBus.Properties", "Get", Some(&q), None, DBusCallFlags::NONE, 2000, nada).is_ok()
+}
+fn pergunta_portal() -> bool {
+    // Em outro processo: falar com o D-Bus cria linhas de execução, e depois delas não é seguro mudar variáveis de ambiente.
+    let eu = std::env::current_exe().ok();
+    eu.and_then(|e| Command::new(e).arg(TEM_PORTAL).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().ok()).is_some_and(|s| s.success())
+}
+
 pub fn abrir(dados: Dados, porta: u16, srv: Arc<tiny_http::Server>) -> ExitCode {
-    let mut padroes = vec![("GTK_USE_PORTAL", "1")]; // seletor de arquivos do próprio ambiente (KDE, GNOME…)
+    let mut padroes = vec![];
+    // Seletor de arquivos do próprio ambiente (KDE, GNOME…).
+    if std::env::var_os("GTK_USE_PORTAL").is_none() && pergunta_portal() { padroes.push(("GTK_USE_PORTAL", "1")) }
     // Com o driver da NVIDIA, a janela do WebKit pode ficar em branco sem isto.
     if Path::new("/proc/driver/nvidia").exists() { padroes.push(("WEBKIT_DISABLE_DMABUF_RENDERER", "1")) }
     for (k, v) in padroes {

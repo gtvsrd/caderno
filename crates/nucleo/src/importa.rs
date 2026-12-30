@@ -1166,7 +1166,9 @@ fn converte_pagina(o: &Obra, n: usize, dom: Option<Dom>, props: &[Vec<PropHtml>]
         return None;
     };
     let mut fonte = String::new();
-    texto_solto(&d, b, &fora_da_conta, &mut fonte);
+    // Num bloco de arquivo, o Notion escreve o caminho do anexo como texto. No Caderno aparece só o nome dele.
+    let caminho = |d: &Dom, n: Id| d.e(n, "a") && d.attr(n, "href").is_some_and(|h| h.contains('/') && !h.contains("://") && [h, &decodifica(h)].contains(&apara(&d.conteudo(n))));
+    texto_solto(&d, b, &|d, n| fora_da_conta(d, n) || caminho(d, n), &mut fonte);
     let mut ctx = Ctx { o, dir: dir_de(&no.chave), dbs, avisos: vec![] };
     let mut c = Conversor::novo(&d, &mut ctx, no.f.md.is_some());
     let mut k = c.corpo(b);
