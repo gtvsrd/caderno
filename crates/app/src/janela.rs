@@ -207,7 +207,7 @@ pub fn abrir(dados: Dados, porta: u16, srv: Arc<tiny_http::Server>) -> ExitCode 
                 let prepara = |d: &gtk::FileChooserNative| {
                     d.set_do_overwrite_confirmation(true);
                     if let Some(p) = gtk::glib::user_special_dir(gtk::glib::UserDirectory::Downloads) { d.set_current_folder(p); }
-                    d.set_current_name(nome.replace(['/', '\0'], "-"))
+                    d.set_current_name(&nome.replace(['/', '\0'], "-"))
                 };
                 seletor(janela.gtk_window(), &aberto, "Salvar", gtk::FileChooserAction::Save, "Salvar", prepara, move |l| {
                     let _ = a.send(l.and_then(|l| l.into_iter().next()));

@@ -1048,7 +1048,7 @@ fn cor_classe(f: &H) -> String {
 fn enter() -> bool {
     let Some(mut r) = faixa() else { return false };
     if !r.collapsed() {
-        r.delete_contents().unwrap();
+        if !apagar_selecao() { r.delete_contents().unwrap() }
         match faixa() {
             Some(x) => r = x,
             None => return false,
@@ -1206,6 +1206,120 @@ fn apagar_inicio(f: &H) -> bool {
     cursor(&alvo, o);
     true
 }
+/// Blocos aninhados numa folha (as sublistas de um item, por exemplo).
+fn subs(f: &H) -> Vec<H> {
+    f.els().into_iter().filter(sub_bloco).collect()
+}
+/// Remove uma folha sem levar junto o que está aninhado nela.
+fn tira_folha(f: &H) {
+    let l = subs(f);
+    if f.m(".th") {
+        let t = f.mae().unwrap();
+        return troca(&t, &f.prox().map(|b| nos(&b)).unwrap_or_default());
+    }
+    if f.tag_name() == "LI" && l.iter().all(e_lista) {
+        // As sublistas sobem para o lugar do item.
+        return troca(f, &l.iter().flat_map(|u| nos(u)).collect::<Vec<_>>());
+    }
+    if f.tag_name() == "LI" && !l.is_empty() {
+        conteudo(f).iter().for_each(tira);
+        return no_comeco(f, &el("br"));
+    }
+    tira(f)
+}
+/// Apaga uma seleção que atravessa blocos. Devolve falso se ela está dentro de um bloco só, caso que o navegador resolve bem.
+fn apagar_selecao() -> bool {
+    let (Some(r), Some(rz)) = (faixa().filter(|r| !r.collapsed()), raiz()) else { return false };
+    let (i, f) = (ini(&r), fim(&r));
+    let (a, b) = (folha_de(Some(&i.0)), folha_de(Some(&f.0)));
+    if let (Some(a), Some(b)) = (&a, &b) {
+        if igual(a, b) {
+            return false;
+        }
+    }
+    let todas = folhas();
+    let e = |x: &Option<H>, y: &H| x.as_ref().is_some_and(|x| igual(x, y));
+    let tudo = todas.first().is_some_and(|x| a.is_none() || e(&a, x)) && todas.last().is_some_and(|x| b.is_none() || e(&b, x)) && rz.pri().is_some_and(|p| r.intersects_node(&p).unwrap_or(false));
+    let toca = |n: &H| r.intersects_node(n).unwrap_or(false);
+    let meio: Vec<H> = todas.into_iter().filter(|x| toca(x) && !e(&a, x) && !e(&b, x)).collect();
+    let dentro_ = |n: &H| {
+        let x = faixa_nova();
+        x.select_node(n).unwrap();
+        r.compare_boundary_points(Range::START_TO_START, &x).unwrap_or(1) <= 0 && r.compare_boundary_points(Range::END_TO_END, &x).unwrap_or(-1) >= 0
+    };
+    let fora = |l: Vec<H>| l.into_iter().filter(|x| x.mae().is_some_and(|m| m.perto(".dbe").is_none()));
+    let inteiros: Vec<H> = fora(rz.qa(INTEIRO)).chain(fora(rz.qa(".tw"))).filter(|x| dentro_(x)).collect();
+    let o = posicao().map_or(0, |p| p.o);
+    // Pontas: apaga só o trecho selecionado de cada uma.
+    if let Some(a) = &a {
+        let x = faixa_nova();
+        x.set_start(&i.0, i.1).unwrap();
+        match subs(a).first() {
+            Some(s) => x.set_end_before(s).unwrap(),
+            None => x.set_end(a, a.child_nodes().length()).unwrap(),
+        }
+        x.delete_contents().unwrap()
+    }
+    if let Some(b) = &b {
+        let x = faixa_nova();
+        x.set_start(b, 0).unwrap();
+        x.set_end(&f.0, f.1).unwrap();
+        x.delete_contents().unwrap()
+    }
+    inteiros.iter().for_each(|x| tira(x));
+    let solta = |x: &H| celula_tab(x) || x.tag_name() == "FIGCAPTION";
+    if let (Some(a), Some(b)) = (&a, &b) {
+        if !solta(a) && !solta(b) && a.is_connected() && b.is_connected() {
+            let cs = conteudo(b);
+            if a.tag_name() == "PRE" {
+                b.t().poe(a);
+                cs.iter().for_each(tira)
+            } else {
+                if !cs.is_empty() { sem_br_final(a) }
+                let s = subs(a).into_iter().next();
+                for n in &cs {
+                    match &s {
+                        Some(s) => antes(s, n),
+                        None => n.poe(a),
+                    }
+                }
+            }
+            if !b.contains(Some(a)) { tira_folha(b) }
+        }
+    }
+    for m in meio.iter().rev().filter(|m| rz.contains(Some(m))) {
+        if solta(m) { m.so(el("br")) } else { tira_folha(m) }
+    }
+    // Caixas que ficaram sem nada dentro.
+    loop {
+        let v: Vec<H> = fora(rz.qa("ul,ol,blockquote,.ind,.tb,.cb,.cols,tbody,table,.tw")).filter(|c| c.child_element_count() == 0 || c.m(".cols") && c.els().iter().all(|k| k.child_element_count() == 0)).collect();
+        if v.is_empty() { break }
+        for c in v {
+            let c = if c.m(".tb,.cb") { c.mae().unwrap() } else { c };
+            tira(&c)
+        }
+    }
+    for x in [&a, &b].into_iter().flatten().filter(|x| x.is_connected() && vazio_f(x) && x.q("br").is_none()) {
+        no_comeco(x, &el("br"))
+    }
+    let viva_ = |x: &Option<H>| x.clone().filter(|x| x.is_connected());
+    if tudo && [&a, &b].into_iter().flatten().all(|x| !x.is_connected() || vazio_f(x) && !solta(x)) { rz.so(p_vazio()) }
+    arrumar();
+    match viva_(&a) {
+        Some(a) => cursor(&a, o),
+        None => {
+            if let Some(x) = viva_(&b).or_else(|| folhas().first().cloned()) { cursor(&x, 0) }
+        }
+    }
+    true
+}
+/// Backspace com o cursor no começo de um bloco. Devolve verdadeiro se já resolveu.
+fn volta_no_inicio() -> bool {
+    let (Some(r), Some(f)) = (faixa(), folha_atual()) else { return false };
+    let feito = no_inicio(&f, &r) && apagar_inicio(&f);
+    if feito && ilha().is_none() { gravar() }
+    feito
+}
 fn avancar(li: &H) {
     let Some(a) = li.ant() else { return };
     let (p, l) = (posicao(), li.mae().unwrap());
@@ -1277,7 +1391,8 @@ fn teclado(e: &KeyboardEvent) {
             return;
         }
     }
-    let (modo, tecla) = (e.ctrl_key() || e.meta_key(), e.key());
+    // No WebKitGTK, Shift+Tab chega sem o nome da tecla.
+    let (modo, tecla) = (e.ctrl_key() || e.meta_key(), if e.code() == "Tab" { "Tab".into() } else { e.key() });
     let k = tecla.to_lowercase();
     let para = || e.prevent_default();
     if let Some(s) = ilha() {
@@ -1304,6 +1419,14 @@ fn teclado(e: &KeyboardEvent) {
             "y" => {
                 para();
                 return refazer();
+            }
+            "a" if !shift && !folha_atual().is_some_and(|f| f.tag_name() == "FIGCAPTION") => {
+                // Sozinho, o navegador deixa de fora os bancos de dados e as imagens das pontas.
+                para();
+                sel_ilha(None);
+                let (Some(e), r) = (raiz(), faixa_nova()) else { return };
+                r.select_node_contents(&e).unwrap();
+                return seleciona_faixa(&r);
             }
             "b" | "i" | "u" | "e" if !shift => {
                 para();
@@ -1344,6 +1467,16 @@ fn teclado(e: &KeyboardEvent) {
                 return;
             }
             _ => {}
+        }
+    }
+    // O WebKit não avisa antes de apagar um bloco vazio, então isto não pode esperar o "beforeinput".
+    if matches!(tecla.as_str(), "Backspace" | "Delete") && !e.is_composing() {
+        if apagar_selecao() {
+            gravar();
+            return para();
+        }
+        if tecla == "Backspace" && !modo && volta_no_inicio() {
+            return para();
         }
     }
     if tecla == "Tab" {
@@ -1405,21 +1538,32 @@ fn antes_de_digitar(e: &InputEvent) {
                 if let Some(f) = folha_atual() { ver(&f, ScrollLogicalPosition::Nearest) }
             }
         }
+        t if t.starts_with("delete") && apagar_selecao() => {
+            e.prevent_default();
+            gravar()
+        }
+        "insertText" if !e.is_composing() && apagar_selecao() => {
+            e.prevent_default();
+            comando("insertText", &e.data().unwrap_or_default())
+        }
         "deleteContentBackward" => {
-            if let (Some(r), Some(f)) = (faixa(), folha_atual()) {
-                if no_inicio(&f, &r) && apagar_inicio(&f) {
-                    e.prevent_default();
-                    if ilha().is_none() { gravar() }
-                }
-            }
+            if volta_no_inicio() { e.prevent_default() }
         }
         t if t.starts_with("format") && !faixa().is_some_and(|r| r.collapsed()) => e.prevent_default(),
         _ => {}
     }
 }
 fn digitou(e: &InputEvent) {
-    let f = folha_atual();
-    if f.is_none() { arrumar() }
+    let mut f = folha_atual();
+    if f.is_none() {
+        arrumar();
+        // O navegador pode ter deixado o cursor fora de qualquer bloco.
+        if let (None, Some((n, o))) = (folha_atual(), faixa().map(|r| ini(&r))) {
+            let b = elem(&n).and_then(|n| n.els().get(o as usize).cloned().or_else(|| n.ult()));
+            if let Some(g) = b.and_then(|b| if b.m(FOLHA) { Some(b) } else { b.q(FOLHA) }) { cursor(&g, 0) }
+        }
+        f = folha_atual()
+    }
     if let Some(f) = f.filter(|_| e.input_type() == "insertText") {
         let d = e.data().unwrap_or_default();
         if d == " " && atalho(&f) {
@@ -1472,7 +1616,7 @@ fn colar(e: &ClipboardEvent) {
     if bs.is_empty() {
         return puro();
     }
-    if !r.collapsed() { r.delete_contents().unwrap() }
+    if !r.collapsed() && !apagar_selecao() { r.delete_contents().unwrap() }
     let f = if f.is_connected() { f } else { folha_atual().unwrap_or(f) };
     let um_p = if bs.len() == 1 { elem(&bs[0]).filter(|e| e.m("p")) } else { None };
     if um_p.is_some() || bs.iter().all(e_texto) {
@@ -1518,7 +1662,7 @@ fn copiar(e: &ClipboardEvent) {
     let _ = c.set_data("text/html", &h);
     let _ = c.set_data("text/plain", &selecao().map(|s| String::from(s.to_string())).unwrap_or_default());
     if corta {
-        comando("delete", "");
+        if !apagar_selecao() { comando("delete", "") }
         arrumar();
         gravar()
     }

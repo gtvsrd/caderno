@@ -1033,7 +1033,7 @@ pub fn abrir_arquivo(f: &str, n: &str) {
         // O WebKit da janela própria não mostra PDF.
         _ if e == "pdf" && !NA_JANELA.get() => el("iframe").a("src", &u).a("title", n),
         k @ ("video" | "audio") => el(k).a("src", &u).a("controls", ""),
-        _ if matches!(e.as_str(), "txt" | "json" | "log" | "csv" | "md" | "yml" | "yaml" | "js" | "ts" | "py" | "css" | "xml" | "html") => {
+        _ if nucleo::texto::e_legivel(&e) => {
             let p = el("pre").c("Carregando…");
             spawn(com!(p; async move {
                 let t = async {

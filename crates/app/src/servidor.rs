@@ -1,6 +1,6 @@
 //! Servidor local: entrega a tela e guarda as notas. Só atende este computador.
 use crate::dados::{Dados, Entrada, Erro, Res, arq_valido};
-use nucleo::texto::{abre_fora, decodifica, ext, id_valido, mime, novo_id};
+use nucleo::texto::{abre_fora, decodifica, e_legivel, ext, id_valido, mime, novo_id};
 use serde_json::{Value, json};
 use std::{
     fs::File,
@@ -121,7 +121,8 @@ impl App {
                 return Err(Erro::novo(404, "Arquivo não encontrado"));
             }
             let mut t = mime(&ext(n));
-            if t.starts_with("text/") || t.contains("xml") && !t.contains("svg") || t.contains("javascript") { t = "text/plain; charset=utf-8" }
+            // Páginas e códigos são entregues como texto puro, para nunca serem executados.
+            if t.is_empty() { t = if e_legivel(&ext(n)) { "text/plain; charset=utf-8" } else { "application/octet-stream" } }
             let csp = if t == "application/pdf" { "frame-ancestors 'self'" } else { "sandbox; default-src 'none'; style-src 'unsafe-inline'" };
             return arquivo(r, &p, t, &[("Cache-Control", "private, max-age=31536000, immutable"), ("Content-Security-Policy", csp)]);
         }

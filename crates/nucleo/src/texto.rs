@@ -89,6 +89,10 @@ pub fn mime(e: &str) -> &'static str {
         _ => "",
     }
 }
+/// Arquivos que dá para ler como texto.
+pub fn e_legivel(e: &str) -> bool {
+    matches!(e, "txt" | "json" | "log" | "csv" | "md" | "yml" | "yaml" | "js" | "ts" | "py" | "css" | "xml" | "html")
+}
 /// Documentos que podem ser entregues a outro programa. Nada que possa ser executado entra aqui.
 pub fn abre_fora(f: &str) -> bool {
     matches!(tipo_de(f), "image" | "video" | "audio")
