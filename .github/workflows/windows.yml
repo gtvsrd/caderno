@@ -1,8 +1,8 @@
 # Compila e testa o Caderno no Windows. Os programas prontos ficam em "Artifacts", na página da execução.
-name: Windows
+name: Medida
 on:
   push:
-    branches: [rust, main]
+    branches: [teste-windows]
   workflow_dispatch:
 permissions:
   contents: read
@@ -35,62 +35,9 @@ jobs:
           rustup update stable --no-self-update && rustup default stable
           rustup target add wasm32-unknown-unknown
           cargo build --release --locked
-      - name: Testes do importador
-        run: cargo test --release --locked -p nucleo
-      - name: Instalador
-        run: |
-          N="/c/Program Files (x86)/NSIS/makensis.exe"
-          [ -e "$N" ] || choco install nsis -y --no-progress
-          mkdir -p pronto && cp target/release/caderno.exe pronto/Caderno-1.0.0-portatil.exe
-          MSYS2_ARG_CONV_EXCL='*' "$N" -V2 -WX -DVERSAO=1.0.0 "-DBIN=$(cygpath -wa target/release/caderno.exe)" "-DSAIDA=$(cygpath -wa pronto)\\Caderno-1.0.0-instalador.exe" pacote/instalador.nsi
-          cd pronto && sha256sum *
-      - name: Testes do servidor
-        if: '!cancelled()'
-        run: python testes/gera.py fix && python testes/api.py target/release/caderno.exe fix saida/api
-      - name: Importação grande
-        if: '!cancelled()'
-        run: for i in 1 2 3; do target/release/caderno.exe --dados saida/g$i --importar fix/grande.zip | cat; done; rm -rf saida/g?
-      - name: Testes da interface
-        if: '!cancelled()'
-        run: |
-          (cd testes && npm install --no-save --no-package-lock --ignore-scripts playwright@1.63.0)
-          for c in editor bancos paginas copias queda claro celular; do node testes/ui.js target/release/caderno.exe fix saida/ui-$c $c || F=1; done; exit ${F:-0}
-      - name: Importação grande pela tela
-        if: '!cancelled()'
-        run: node testes/ui.js target/release/caderno.exe fix saida/ui-grande grande
-      - name: Testes da janela
-        if: '!cancelled()'
-        # A porta de testes do WebView2. Como administrador, ele só aceita esta configuração pelo registro.
-        run: |
-          MSYS2_ARG_CONV_EXCL='*' reg add 'HKLM\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments' /v caderno.exe /t REG_SZ /d '--remote-debugging-port=9333' /f
-          node testes/janela_windows.js target/release/caderno.exe fix saida/janela
-      - name: Teste do instalador
-        if: '!cancelled()'
-        shell: pwsh
-        run: |
-          $d="$env:LOCALAPPDATA\Programs\Caderno"
-          Start-Process pronto\Caderno-1.0.0-instalador.exe /S -Wait
-          if (!(Test-Path "$d\caderno.exe") -or !(Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Caderno.lnk")) { throw 'não instalou' }
-          Start-Process "$d\caderno.exe"; Start-Sleep 6
-          if ((Get-Process caderno).MainWindowTitle -ne 'Caderno' -or !(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | ? CommandLine -match 'caderno.exe')) { throw 'a janela não abriu' }
-          if (!(Test-Path "$env:USERPROFILE\Caderno\paginas")) { throw 'pasta padrão' }
-          $p=Start-Process pronto\Caderno-1.0.0-instalador.exe /S -Wait -PassThru
-          if ($p.ExitCode -ne 2) { throw "instalou por cima do programa aberto: $($p.ExitCode)" }
-          (Get-Process caderno).CloseMainWindow(); Start-Sleep 5
-          if (Get-Process caderno -ErrorAction SilentlyContinue) { throw 'não fechou' }
-          Start-Process "$d\desinstalar.exe" /S -Wait; Start-Sleep 4
-          if (Test-Path "$d\caderno.exe") { throw 'não desinstalou' }
-          if (!(Test-Path "$env:USERPROFILE\Caderno\paginas")) { throw 'apagou as notas' }
-          'instalador: tudo certo'
-      - uses: actions/upload-artifact@v4
-        if: '!cancelled()'
-        with:
-          name: Caderno-Windows
-          path: pronto/
-      - uses: actions/upload-artifact@v4
-        if: '!cancelled()'
-        with:
-          name: fotos
-          path: |
-            saida/**/*.png
-            !saida/**/arquivos/**
+      - run: |
+          python testes/gera.py fix; export RAYON_NUM_THREADS=
+          for v in "NT=4" "NT=16" "NT=32" "NT=64" "NT=32 SS=1"; do for i in 1 2; do echo "== $v"; env $v target/release/caderno.exe --dados "$RUNNER_TEMP/g$v$i" --importar fix/grande.zip 2>&1 | tr '\n' ' '; echo; done; done
+          echo "== em C:"; mkdir -p /c/m; for i in 1 2; do NT=32 target/release/caderno.exe --dados /c/m/$i --importar fix/grande.zip 2>&1 | tr '\n' ' '; echo; done
+          powershell -c 'Set-MpPreference -DisableRealtimeMonitoring $true; (Get-MpComputerStatus).RealTimeProtectionEnabled'
+          echo "== sem antivirus"; for i in 1 2; do NT=32 target/release/caderno.exe --dados "$RUNNER_TEMP/sa$i" --importar fix/grande.zip 2>&1 | tr '\n' ' '; echo; done

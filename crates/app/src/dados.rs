@@ -428,6 +428,7 @@ impl Dados {
             }
         }
         let tick = |t: &str, p: f64| self.diz(t, p);
+        let t0=std::time::Instant::now(); eprintln!("inicio");
         let r = importar(fontes, agora() as f64, &|id| self.pagina(id).exists(), &tick as Progresso).map_err(|e| Erro::novo(422, e))?;
         let (mut pgs, mut rel, anexos) = (r.paginas, r.relatorio, r.anexos);
         let ids: Vec<String> = anexos.iter().map(|a| a.0.id.clone()).collect();
@@ -436,6 +437,8 @@ impl Dados {
             if p.parent.is_none() { p.ord += ord }
         }
         self.diz("Guardando os arquivos…", 0.3);
+        eprintln!("lido {:?}",t0.elapsed());
+        let nt:usize=std::env::var("NT").ok().and_then(|x|x.parse().ok()).unwrap_or(4); let pool=rayon::ThreadPoolBuilder::new().num_threads(nt).build().unwrap();
         let guarda = || -> Res<()> {
             // Os maiores primeiro, para nenhum ficar sozinho no fim.
             let (anexos, soltos) = (anexos, soltos);
@@ -446,8 +449,9 @@ impl Dados {
                 let b = f.bytes().map_err(|e| Erro::novo(422, e))?;
                 Ok(fs::write(self.arquivo(&a.id), &b)?)
             })?;
-            self.diz("Guardando as páginas…", 0.8);
+            eprintln!("anexos {:?}",t0.elapsed());
             pgs.par_iter().try_for_each(|p| -> Res<()> { Ok(gravar(&self.pagina(&p.id), &serde_json::to_vec(p)?, false)?) })?;
+            eprintln!("paginas {:?}",t0.elapsed());
             let orig = self.pasta.join("originais");
             if !copias.is_empty() || !soltos.is_empty() || tmp.as_ref().is_some_and(|t| t.1) { fs::create_dir_all(&orig)? }
             for (p, n) in &copias {
@@ -471,10 +475,12 @@ impl Dados {
                 Some((t, false)) => fs::remove_file(t)?,
                 None => {}
             }
-            self.sincroniza(&novos)?;
+            eprintln!("originais {:?}",t0.elapsed());
+            if std::env::var_os("SS").is_none(){ self.sincroniza(&novos)?; }
+            eprintln!("sinc {:?}",t0.elapsed());
             Ok(())
         };
-        if let Err(e) = guarda() {
+        if let Err(e) = pool.install(guarda) {
             // Nada de importação pela metade.
             for p in &pgs {
                 let _ = fs::remove_file(self.pagina(&p.id));
