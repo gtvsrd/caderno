@@ -1,0 +1,28 @@
+[package]
+name = "caderno"
+description = "Caderno: um app de notas rápido, offline e privado, que importa do Notion"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+default = ["janela"]
+# Sem este recurso, o Caderno compila só como servidor, para usar no navegador, e não precisa do WebKitGTK.
+janela = ["dep:wry", "dep:tao", "dep:gtk"]
+
+[dependencies]
+nucleo = { workspace = true, features = ["importa"] }
+serde.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
+tiny_http = "0.12"
+rayon = "1"
+memmap2 = "0.9"
+rustix = { version = "1", features = ["fs"] }
+zip = { version = "8", default-features = false, features = ["deflate"] }
+wry = { version = "0.58", optional = true }
+tao = { version = "0.38", optional = true, default-features = false }
+gtk = { version = "0.19", optional = true }
+
+[build-dependencies]
+wasm-bindgen-cli-support = "=0.2.131"

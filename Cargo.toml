@@ -1,0 +1,28 @@
+[workspace]
+resolver = "3"
+members = ["crates/nucleo", "crates/app", "crates/tela"]
+default-members = ["crates/app"]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+license = "GPL-3.0-only"
+repository = "https://github.com/gtvsrd/caderno"
+
+[workspace.dependencies]
+nucleo = { path = "crates/nucleo", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true
+
+[profile.tela]
+inherits = "release"
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"

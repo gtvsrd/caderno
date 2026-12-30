@@ -1,0 +1,4 @@
+/target
+/pacotes
+*.AppImage
+*.pkg.tar.zst

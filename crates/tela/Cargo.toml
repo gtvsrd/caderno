@@ -1,0 +1,31 @@
+[package]
+name = "tela"
+description = "A tela do Caderno: páginas, bancos de dados e editor, em WebAssembly"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+nucleo.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+wasm-bindgen = "=0.2.131"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+math-core = "0.9"
+console_error_panic_hook = "0.1"
+
+[dependencies.web-sys]
+version = "0.3"
+features = [
+  "Window", "Document", "Element", "HtmlElement", "Node", "NodeList", "HtmlCollection", "Text", "DocumentFragment", "DomImplementation", "DomParser", "SupportedType",
+  "Event", "EventTarget", "AddEventListenerOptions", "KeyboardEvent", "MouseEvent", "PointerEvent", "DragEvent", "InputEvent", "ClipboardEvent", "MessageEvent", "FocusEvent",
+  "DataTransfer", "DomTokenList", "DomRect", "DomRectList", "DomStringMap", "CssStyleDeclaration", "NamedNodeMap", "Attr",
+  "Range", "Selection", "TreeWalker", "NodeFilter",
+  "HtmlInputElement", "HtmlTextAreaElement", "HtmlSelectElement", "HtmlDialogElement", "HtmlAnchorElement", "HtmlImageElement", "HtmlTableElement", "HtmlTableRowElement", "HtmlTableCellElement", "HtmlTableSectionElement", "HtmlButtonElement",
+  "ScrollIntoViewOptions", "ScrollLogicalPosition", "ScrollBehavior", "FocusOptions", "MediaQueryList",
+  "File", "FileList", "Blob", "BlobPropertyBag", "Url", "Request", "RequestInit", "Response", "Headers", "Storage", "Location", "History", "BroadcastChannel", "Navigator", "Clipboard", "console",
+]

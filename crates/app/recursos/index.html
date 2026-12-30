@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Caderno</title>
+<link rel="manifest" href="caderno.webmanifest">
+<link rel="icon" href="icone.svg" type="image/svg+xml">
+<link rel="stylesheet" href="estilo.css">
+<link rel="stylesheet" href="editor.css">
+</head>
+<body>
+<div id="app" hidden>
+  <aside id="side" aria-label="Páginas">
+    <header><b>Caderno</b><span id="st" role="status"></span><button class="sq" id="hide" aria-label="Fechar barra lateral"></button></header>
+    <button id="find"></button>
+    <nav id="tree"></nav>
+    <footer>
+      <button id="fnova"></button><button id="fimp"></button><button id="flix"></button><button id="fexp"></button><button id="frel"></button><button id="fdel"></button>
+    </footer>
+  </aside>
+  <div id="main">
+    <div id="bar"><button class="sq" id="show" aria-label="Mostrar ou ocultar barra lateral"></button><nav id="crumb" aria-label="Caminho"></nav><button class="sq" id="fav" aria-label="Favoritar"></button><button class="sq" id="mais" aria-label="Opções da página"></button></div>
+    <div id="view"></div>
+  </div>
+</div>
+<input type="file" id="file" multiple hidden><input type="file" id="zip" multiple accept=".zip,.md,.csv,.html" hidden><input type="file" id="dir" webkitdirectory hidden>
+<div id="busy" hidden role="status"><span id="busyt"></span><div><i id="busyb"></i></div></div>
+<dialog id="pal" aria-label="Buscar"><input id="q" placeholder="Buscar nas páginas" autocomplete="off" aria-label="Buscar nas páginas"><div id="hits"></div></dialog>
+<div id="fatal" hidden></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.5.0/dist/purify.min.js" crossorigin="anonymous"></script>
+<script src="notion.js"></script>
+<script src="importar.js"></script>
+<script src="base.js"></script>
+<script src="banco.js"></script>
+<script src="editor.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
