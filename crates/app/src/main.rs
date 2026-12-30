@@ -1,15 +1,20 @@
 //! Caderno: suas notas, no seu computador.
+// No Windows, um programa de janela não abre um terminal junto.
+#![cfg_attr(all(windows, feature = "janela"), windows_subsystem = "windows")]
 mod dados;
 #[cfg(feature = "janela")]
+#[cfg_attr(windows, path = "janela_windows.rs")]
 mod janela;
 mod servidor;
+#[cfg(windows)]
+mod sistema_windows;
 
 use dados::{Dados, Entrada, pasta_padrao};
 use servidor::{App, atender};
 use std::{
     ffi::OsString,
     fs::File,
-    io::{Read, Seek, Write},
+    io::{Read, Write},
     net::TcpStream,
     path::PathBuf,
     process::ExitCode,
@@ -28,6 +33,9 @@ Uso: caderno [opções]
   --versao            mostra a versão
   --ajuda             mostra esta ajuda";
 
+/// Onde fica a porta de quem está com a pasta aberta. No Windows, um arquivo travado não pode ser lido por outro programa.
+const PORTA: &str = if cfg!(windows) { ".porta" } else { ".trava" };
+
 /// Pede algo a um Caderno que já está aberto.
 fn pedir(porta: u16, cam: &str) -> bool {
     let Ok(mut c) = TcpStream::connect(("127.0.0.1", porta)) else { return false };
@@ -42,12 +50,16 @@ fn caminho(p: OsString) -> PathBuf {
     std::env::var_os("CADERNO_PASTA").map(PathBuf::from).unwrap_or_default().join(p)
 }
 fn main() -> ExitCode {
+    #[cfg(windows)]
+    sistema_windows::liga_terminal();
     let falha = |m: String| {
         eprintln!("{m}");
+        #[cfg(windows)]
+        sistema_windows::avisa(&m);
         ExitCode::FAILURE
     };
     let (mut pasta, mut porta, mut so_servidor, mut importar) = (pasta_padrao(), 8765u16, cfg!(not(feature = "janela")), None);
-    #[cfg(feature = "janela")]
+    #[cfg(all(unix, feature = "janela"))]
     if std::env::args_os().nth(1).is_some_and(|a| a == janela::TEM_PORTAL) {
         return if janela::tem_portal() { ExitCode::SUCCESS } else { ExitCode::FAILURE };
     }
@@ -84,14 +96,15 @@ fn main() -> ExitCode {
     };
     // Um Caderno por pasta de dados. O segundo só traz o primeiro para a frente.
     let trava = File::options().read(true).write(true).create(true).truncate(false).open(dados.pasta.join(".trava"));
-    let mut trava = match trava {
+    let trava = match trava {
         Ok(t) => t,
         Err(e) => return falha(format!("Não consegui escrever em {}: {e}", dados.pasta.display())),
     };
     if let Err(std::fs::TryLockError::WouldBlock) = trava.try_lock() {
-        let mut s = String::new();
-        let _ = trava.read_to_string(&mut s);
+        let s = std::fs::read_to_string(dados.pasta.join(PORTA)).unwrap_or_default();
         let p = s.trim().parse().unwrap_or(porta);
+        #[cfg(windows)]
+        sistema_windows::cede_frente();
         if importar.is_none() && pedir(p, "focar") {
             return ExitCode::SUCCESS;
         }
@@ -114,7 +127,7 @@ fn main() -> ExitCode {
         Err(_) => return falha(format!("A porta {porta} já está em uso. Use --porta com outro número.")),
     };
     let porta = srv.server_addr().to_ip().map_or(porta, |a| a.port());
-    let _ = trava.set_len(0).and_then(|_| trava.rewind()).and_then(|_| write!(trava, "{porta}"));
+    let _ = std::fs::write(dados.pasta.join(PORTA), porta.to_string());
     #[cfg(feature = "janela")]
     if !so_servidor {
         return janela::abrir(dados, porta, srv);

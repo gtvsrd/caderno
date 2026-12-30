@@ -52,7 +52,12 @@ pub fn agora() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or(Duration::ZERO).as_millis() as u64
 }
 pub fn pasta_padrao() -> PathBuf {
+    // No Windows, Documentos costuma ser copiado para o OneDrive. A pasta do usuário fica só no computador.
+    #[cfg(windows)]
+    return PathBuf::from(std::env::var_os("USERPROFILE").unwrap_or_else(|| ".".into())).join("Caderno");
+    #[cfg(not(windows))]
     let casa = PathBuf::from(std::env::var_os("HOME").unwrap_or_else(|| ".".into()));
+    #[cfg(not(windows))]
     ["Documentos", "Documents"].iter().map(|n| casa.join(n)).find(|p| p.is_dir()).unwrap_or(casa).join("Caderno")
 }
 /// Nome de arquivo que o Caderno gera: identificador e, se houver, extensão.
@@ -60,6 +65,35 @@ pub fn arq_valido(s: &str) -> bool {
     let baixo = |s: &str| s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit());
     let (i, e) = s.split_once('.').unwrap_or((s, "x"));
     (6..=64).contains(&i.len()) && baixo(i) && (1..=10).contains(&e.len()) && baixo(e)
+}
+/// Renomeia. No Windows, o antivírus ou o indexador podem segurar um arquivo recém-criado por instantes.
+fn renomear(de: &Path, para: &Path) -> io::Result<()> {
+    let mut espera = 5;
+    loop {
+        match fs::rename(de, para) {
+            Err(e) if cfg!(windows) && espera < 400 && (e.kind() == io::ErrorKind::PermissionDenied || matches!(e.raw_os_error(), Some(32 | 33))) => {
+                std::thread::sleep(Duration::from_millis(espera));
+                espera *= 2;
+            }
+            r => return r,
+        }
+    }
+}
+/// Move um arquivo ou uma pasta. O Windows não move uma pasta com arquivos em uso, mas deixa mover cada arquivo.
+fn mover(de: &Path, para: &Path) -> io::Result<()> {
+    match fs::rename(de, para) {
+        Err(_) if cfg!(windows) && de.is_dir() => {
+            fs::create_dir_all(para)?;
+            for e in fs::read_dir(de)? {
+                let n = e?.file_name();
+                mover(&de.join(&n), &para.join(&n))?
+            }
+            let _ = fs::remove_dir(de);
+            Ok(())
+        }
+        Err(_) if cfg!(windows) => renomear(de, para),
+        r => r,
+    }
 }
 /// Grava em um temporário e troca, para nunca deixar um arquivo pela metade.
 fn gravar(alvo: &Path, dados: &[u8], garante: bool) -> io::Result<()> {
@@ -75,7 +109,7 @@ fn gravar(alvo: &Path, dados: &[u8], garante: bool) -> io::Result<()> {
         };
         f.write_all(dados)?;
         if garante { f.sync_all()? }
-        fs::rename(&tmp, alvo)
+        renomear(&tmp, alvo)
     })();
     if r.is_err() { let _ = fs::remove_file(&tmp); }
     r
@@ -128,7 +162,9 @@ impl Dados {
         for s in ["paginas", "arquivos"] {
             fs::create_dir_all(pasta.join(s))?;
         }
-        let d = Self { pasta: pasta.canonicalize()?, trava: Mutex::new(()), progresso: Mutex::default(), espera: Mutex::default() };
+        // canonicalize, no Windows, devolve um caminho "\\\\?\\", que outros programas não abrem.
+        let pasta = if cfg!(windows) { std::path::absolute(pasta) } else { pasta.canonicalize() }?;
+        let d = Self { pasta, trava: Mutex::new(()), progresso: Mutex::default(), espera: Mutex::default() };
         d.limpa_restos();
         Ok(d)
     }
@@ -254,9 +290,10 @@ impl Dados {
             // Tira tudo do lugar de uma vez e só então apaga: uma falha no meio não deixa um caderno pela metade.
             fs::create_dir(&lixo)?;
             for (i, n) in alvos.iter().enumerate() {
-                if let Err(e) = fs::rename(d.join(n), lixo.join(n)) {
-                    for n in &alvos[..i] {
-                        fs::rename(lixo.join(n), d.join(n))?;
+                if let Err(e) = mover(&d.join(n), &lixo.join(n)) {
+                    // Inclui o que falhou: no Windows, ele pode ter sido movido em parte.
+                    for n in &alvos[..=i] {
+                        if lixo.join(n).exists() { mover(&lixo.join(n), &d.join(n))? }
                     }
                     fs::remove_dir(&lixo)?;
                     return Err(e.into());
@@ -304,8 +341,8 @@ impl Dados {
     }
     pub fn por_arquivo(&self, nome: &str, r: &mut dyn Read, tamanho: u64) -> Res<()> {
         let t = self.receber("arquivos", r, tamanho)?;
-        File::open(&t)?.sync_all()?;
-        Ok(fs::rename(t, self.arquivo(nome))?)
+        File::options().write(true).open(&t)?.sync_all()?;
+        Ok(renomear(&t, &self.arquivo(nome))?)
     }
     fn nome_original(nome: &str) -> String {
         let s: String = nome.chars().map(|c| if c.is_alphanumeric() || "_.() -".contains(c) { c } else { '_' }).collect();
@@ -392,7 +429,8 @@ impl Dados {
         }
         let tick = |t: &str, p: f64| self.diz(t, p);
         let r = importar(fontes, agora() as f64, &|id| self.pagina(id).exists(), &tick as Progresso).map_err(|e| Erro::novo(422, e))?;
-        let (mut pgs, mut rel) = (r.paginas, r.relatorio);
+        let (mut pgs, mut rel, anexos) = (r.paginas, r.relatorio, r.anexos);
+        let ids: Vec<String> = anexos.iter().map(|a| a.0.id.clone()).collect();
         for p in &mut pgs {
             p.rev = 1;
             if p.parent.is_none() { p.ord += ord }
@@ -400,7 +438,9 @@ impl Dados {
         self.diz("Guardando os arquivos…", 0.3);
         let guarda = || -> Res<()> {
             // Os maiores primeiro, para nenhum ficar sozinho no fim.
-            let mut an: Vec<_> = r.anexos.iter().collect();
+            let (anexos, soltos) = (anexos, soltos);
+            let mut novos: Vec<PathBuf> = pgs.iter().map(|p| self.pagina(&p.id)).chain(ids.iter().map(|i| self.arquivo(i))).collect();
+            let mut an: Vec<_> = anexos.iter().collect();
             an.sort_by_key(|a| std::cmp::Reverse(a.1.tam));
             an.par_iter().try_for_each(|(a, f)| -> Res<()> {
                 let b = f.bytes().map_err(|e| Erro::novo(422, e))?;
@@ -411,17 +451,27 @@ impl Dados {
             let orig = self.pasta.join("originais");
             if !copias.is_empty() || !soltos.is_empty() || tmp.as_ref().is_some_and(|t| t.1) { fs::create_dir_all(&orig)? }
             for (p, n) in &copias {
-                fs::copy(p, orig.join(Self::nome_original(n)))?;
+                let o = orig.join(Self::nome_original(n));
+                fs::copy(p, &o)?;
+                novos.push(o)
             }
             for (b, n) in &soltos {
-                fs::write(orig.join(Self::nome_original(n)), (**b).as_ref())?;
+                let o = orig.join(Self::nome_original(n));
+                fs::write(&o, (**b).as_ref())?;
+                novos.push(o)
             }
+            // O Windows não apaga um arquivo que ainda esteja mapeado na memória.
+            drop((anexos, soltos));
             match &tmp {
-                Some((t, true)) => fs::rename(t, orig.join(Self::nome_original(&nome)))?,
+                Some((t, true)) => {
+                    let o = orig.join(Self::nome_original(&nome));
+                    renomear(t, &o)?;
+                    novos.push(o)
+                }
                 Some((t, false)) => fs::remove_file(t)?,
                 None => {}
             }
-            self.sincroniza()?;
+            self.sincroniza(&novos)?;
             Ok(())
         };
         if let Err(e) = guarda() {
@@ -429,8 +479,8 @@ impl Dados {
             for p in &pgs {
                 let _ = fs::remove_file(self.pagina(&p.id));
             }
-            for (a, _) in &r.anexos {
-                let _ = fs::remove_file(self.arquivo(&a.id));
+            for i in &ids {
+                let _ = fs::remove_file(self.arquivo(i));
             }
             return Err(e);
         }
@@ -439,8 +489,19 @@ impl Dados {
         Ok(json!({ "relatorio": rel, "paginas": pgs }))
     }
     /// Garante no disco tudo o que foi escrito até aqui, com uma chamada só.
-    fn sincroniza(&self) -> io::Result<()> {
+    #[cfg(unix)]
+    fn sincroniza(&self, _: &[PathBuf]) -> io::Result<()> {
         rustix::fs::syncfs(File::open(&self.pasta)?).map_err(Into::into)
+    }
+    /// Garante no disco os arquivos novos. O Windows só faz isso com o disco todo para administradores.
+    #[cfg(windows)]
+    fn sincroniza(&self, novos: &[PathBuf]) -> io::Result<()> {
+        novos.par_iter().try_for_each(|p| match File::options().write(true).open(p) {
+            Ok(f) => f.sync_all(),
+            // A cópia de um original só de leitura continua só de leitura.
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => Ok(()),
+            Err(e) => Err(e),
+        })
     }
     fn abre_copia(&self, l: Vec<Arquivo>, tmp: Option<PathBuf>) -> Res<Value> {
         let (mut paginas, mut arquivos) = (vec![], vec![]);
@@ -465,6 +526,7 @@ impl Dados {
         let Some(c) = self.espera.lock().unwrap().remove(chave) else { return Err(Erro::novo(404, "Escolha a cópia de novo.")) };
         let feito = if confirma {
             self.diz("Guardando os arquivos…", 0.2);
+            let novos: Vec<PathBuf> = c.arquivos.iter().map(|f| self.arquivo(base(&f.path))).collect();
             let r = c.arquivos.par_iter().try_for_each(|f| -> Res<()> {
                 Ok(gravar(&self.arquivo(base(&f.path)), &f.bytes().map_err(|e| Erro::novo(422, e))?, false)?)
             }).and_then(|_| {
@@ -472,13 +534,14 @@ impl Dados {
                 for p in c.paginas {
                     self.salvar(p, true)?;
                 }
-                Ok(self.sincroniza()?)
+                Ok(self.sincroniza(&novos)?)
             });
             self.diz("", 0.0);
             r
         } else {
             Ok(())
         };
+        drop(c.arquivos);
         if let Some(t) = c.tmp { let _ = fs::remove_file(t); }
         feito.map(|_| json!({ "ok": true }))
     }

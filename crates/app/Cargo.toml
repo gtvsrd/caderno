@@ -9,7 +9,7 @@ repository.workspace = true
 [features]
 default = ["janela"]
 # Sem este recurso, o Caderno compila só como servidor, para usar no navegador, e não precisa do WebKitGTK.
-janela = ["dep:wry", "dep:tao", "dep:gtk"]
+janela = ["dep:wry", "dep:tao", "dep:gtk", "dep:rfd", "dep:raw-window-handle"]
 
 [dependencies]
 nucleo = { workspace = true, features = ["importa"] }
@@ -18,11 +18,19 @@ serde_json = { workspace = true, features = ["raw_value"] }
 tiny_http = "0.12"
 rayon = "1"
 memmap2 = "0.9"
-rustix = { version = "1", features = ["fs"] }
 zip = { version = "8", default-features = false, features = ["deflate"] }
 wry = { version = "0.58", optional = true }
 tao = { version = "0.38", optional = true, default-features = false }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }
 gtk = { version = "0.19", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+rfd = { version = "0.18", optional = true, default-features = false }
+raw-window-handle = { version = "0.6", optional = true }
 
 [build-dependencies]
 wasm-bindgen-cli-support = "=0.2.131"
+winresource = "0.1"

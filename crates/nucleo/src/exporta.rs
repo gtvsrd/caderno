@@ -66,7 +66,7 @@ impl Onde<'_> {
         let mut i = 0;
         let k = loop {
             let k = if i == 0 { format!("{pre}{b}{e}") } else { format!("{pre}{b} {i}{e}") };
-            if !self.anexos.iter().any(|x| x.0 == k) {
+            if !self.anexos.iter().any(|x| x.0.to_lowercase() == k.to_lowercase()) {
                 break k;
             }
             i += 1;

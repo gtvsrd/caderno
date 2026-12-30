@@ -1,4 +1,8 @@
 /target
 /pacotes
+/fix
+/saida
+/pronto
+node_modules
 *.AppImage
 *.pkg.tar.zst

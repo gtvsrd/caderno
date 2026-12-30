@@ -2,7 +2,9 @@
 use std::{env, path::PathBuf, process::Command};
 
 fn main() {
-    let raiz = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("../..").canonicalize().unwrap();
+    let raiz = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("../..");
+    // No Windows, canonicalize devolve um caminho "\\\\?\\", que o cargo e o compilador não aceitam bem.
+    let raiz = if cfg!(windows) { std::path::absolute(raiz) } else { raiz.canonicalize() }.unwrap();
     let saida = PathBuf::from(env::var("OUT_DIR").unwrap());
     for p in ["crates/tela", "crates/nucleo", "Cargo.lock"] {
         println!("cargo:rerun-if-changed={}", raiz.join(p).display());
@@ -23,4 +25,10 @@ fn main() {
         .web(true).unwrap()
         .typescript(false)
         .generate(saida.join("tela")).expect("ligação com o navegador");
+    if env::var("CARGO_CFG_TARGET_OS").unwrap() == "windows" {
+        println!("cargo:rerun-if-changed=recursos/icone.ico");
+        let mut r = winresource::WindowsResource::new();
+        r.set_icon("recursos/icone.ico").set("ProductName", "Caderno").set("FileDescription", "Caderno").set("LegalCopyright", "GPL-3.0").set_language(0x0416);
+        r.compile().expect("ícone e dados do programa");
+    }
 }
