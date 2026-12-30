@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Caderno
+GenericName=Notas
+Comment=Suas notas, no seu computador
+Exec=caderno
+Icon=io.github.gtvsrd.caderno
+Terminal=false
+Categories=Office;
+Keywords=notas;notes;notion;markdown;tarefas;
+StartupNotify=true
+StartupWMClass=io.github.gtvsrd.caderno

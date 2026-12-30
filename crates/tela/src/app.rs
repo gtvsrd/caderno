@@ -1,6 +1,5 @@
 //! Barra lateral, telas, busca, lixeira, importação e exportação.
 use crate::{banco::*, base::*, com, editor, u::*};
-use futures_channel::oneshot;
 use nucleo::{
     data::MESES,
     exporta::{self, Caderno, exportar, limpa_nome},
@@ -471,22 +470,17 @@ fn importar(l: Vec<(String, File)>) {
 /// Mostra o andamento enquanto o servidor importa e depois apresenta o resultado.
 async fn recebe(f: impl Future<Output = Res<Value>>) {
     editor::gravar_ja();
-    let (fim, parou) = oneshot::channel::<()>();
-    let fim = Rc::new(Cell::new(Some(fim)));
     let acabou = Rc::new(Cell::new(false));
-    spawn(com!(acabou, fim; async move {
-        loop {
+    spawn(com!(acabou; async move {
+        while !acabou.get() {
             espera(120).await;
-            if acabou.get() { break }
-            if let Ok(p) = api::<Value>("GET", "progresso", Corpo::Nada).await {
+            if let (false, Ok(p)) = (acabou.get(), api::<Value>("GET", "progresso", Corpo::Nada).await) {
                 if let Some(t) = p["t"].as_str().filter(|t| !t.is_empty() && !acabou.get()) { busy(t, p["p"].as_f64().unwrap_or(0.0)) }
             }
         }
-        if let Some(f) = fim.take() { let _ = f.send(()); }
     }));
     let r = f.await;
     acabou.set(true);
-    let _ = parou.await;
     busy("", 0.0);
     let r = match r {
         Ok(v) if v["nada"] == true => return,
@@ -791,8 +785,9 @@ fn liga() {
     let _ = js_sys::Reflect::set(&jan(), &"cadernoFechar".into(), &f);
 }
 pub fn iniciar() {
-    liga_menus();
+    // As células primeiro: o Esc cancela a edição antes de o menu fechar.
     liga_celulas();
+    liga_menus();
     liga_salvamento();
     editor::liga();
     liga();

@@ -1,0 +1,32 @@
+# Compila a partir desta pasta do repositório: cd pacote/arch && makepkg -si
+pkgname=caderno
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Notas, tarefas e bancos de dados offline, com importação do Notion"
+arch=(x86_64)
+url="https://github.com/gtvsrd/caderno"
+license=(GPL-3.0-only)
+depends=(webkit2gtk-4.1 gtk3 glib2 gdk-pixbuf2 glibc gcc-libs xdg-utils hicolor-icon-theme)
+makedepends=(rust rust-wasm)
+optdepends=('gst-plugins-good: tocar vídeos e áudios'
+            'gst-libav: tocar mais formatos de vídeo'
+            'noto-fonts-emoji: emojis coloridos')
+options=(!lto !debug)
+
+_raiz() { cd "$startdir/../.."; }
+
+build() {
+  _raiz
+  export CARGO_TARGET_DIR="$srcdir/alvo"
+  # As opções de C do makepkg não se aplicam aqui, e as de ligação atrapalhariam a parte em WebAssembly.
+  unset CFLAGS CXXFLAGS LDFLAGS RUSTFLAGS
+  cargo build --release --locked
+}
+check() {
+  _raiz
+  CARGO_TARGET_DIR="$srcdir/alvo" cargo test --release --locked -p nucleo
+}
+package() {
+  _raiz
+  sh pacote/instala.sh "$srcdir/alvo/release/caderno" "$pkgdir"
+}

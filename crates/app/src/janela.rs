@@ -112,10 +112,12 @@ fn seletor(pai: &gtk::ApplicationWindow, guarda: &Aberto, titulo: &str, acao: gt
 }
 
 pub fn abrir(dados: Dados, porta: u16, srv: Arc<tiny_http::Server>) -> ExitCode {
-    if Path::new("/proc/driver/nvidia").exists() && std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
-        // Com o driver da NVIDIA, a janela do WebKit pode ficar em branco sem isto.
+    let mut padroes = vec![("GTK_USE_PORTAL", "1")]; // seletor de arquivos do próprio ambiente (KDE, GNOME…)
+    // Com o driver da NVIDIA, a janela do WebKit pode ficar em branco sem isto.
+    if Path::new("/proc/driver/nvidia").exists() { padroes.push(("WEBKIT_DISABLE_DMABUF_RENDERER", "1")) }
+    for (k, v) in padroes {
         // SAFETY: nenhuma outra linha de execução foi criada ainda.
-        unsafe { std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1") }
+        if std::env::var_os(k).is_none() { unsafe { std::env::set_var(k, v) } }
     }
     if let Err(e) = gtk::init() {
         eprintln!("Não consegui abrir a janela: {e}\nPara usar pelo navegador, execute: caderno --servidor");

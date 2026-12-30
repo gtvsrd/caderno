@@ -7,6 +7,7 @@ mod servidor;
 use dados::{Dados, Entrada, pasta_padrao};
 use servidor::{App, atender};
 use std::{
+    ffi::OsString,
     fs::File,
     io::{Read, Seek, Write},
     net::TcpStream,
@@ -36,6 +37,10 @@ fn pedir(porta: u16, cam: &str) -> bool {
     let _ = c.take(4096).read_to_string(&mut s);
     s.starts_with("HTTP/1.1 200")
 }
+/// Dentro do AppImage, a pasta atual é a do próprio pacote. A de quem chamou vem em `CADERNO_PASTA`.
+fn caminho(p: OsString) -> PathBuf {
+    std::env::var_os("CADERNO_PASTA").map(PathBuf::from).unwrap_or_default().join(p)
+}
 fn main() -> ExitCode {
     let falha = |m: String| {
         eprintln!("{m}");
@@ -46,7 +51,7 @@ fn main() -> ExitCode {
     while let Some(x) = a.next() {
         match x.to_str().unwrap_or("") {
             "--dados" => match a.next() {
-                Some(p) => pasta = PathBuf::from(p),
+                Some(p) => pasta = caminho(p),
                 None => return falha("Falta a pasta depois de --dados.".into()),
             },
             "--porta" => match a.next().and_then(|p| p.to_str()?.parse().ok()) {
@@ -54,7 +59,7 @@ fn main() -> ExitCode {
                 None => return falha("Falta um número de porta válido depois de --porta.".into()),
             },
             "--importar" => match a.next() {
-                Some(p) => importar = Some(PathBuf::from(p)),
+                Some(p) => importar = Some(caminho(p)),
                 None => return falha("Falta o arquivo depois de --importar.".into()),
             },
             "--servidor" | "--sem-navegador" => so_servidor = true,

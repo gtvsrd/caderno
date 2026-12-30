@@ -516,7 +516,9 @@ pub fn mover(i: &str, novo: Option<&str>, ord: Option<f64>) {
         if let Some(h) = html { p.html = h }
         p.parent = novo.map(Into::into);
         p.ord = ord
-    })
+    });
+    // Se ela está aberta, o texto e as propriedades na tela podem ter mudado.
+    if velho.as_deref() != novo { app::recarregar(i) }
 }
 pub fn duplicar(i: &str) -> Option<Pg> {
     fn vai(i: &str, mae: Option<String>, raiz: bool) -> Option<Pg> {
