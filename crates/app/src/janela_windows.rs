@@ -14,12 +14,12 @@ use std::{
     time::Duration,
 };
 use tao::{
-    dpi::LogicalSize,
+    dpi::{LogicalSize, PhysicalSize},
     event::{Event, WindowEvent},
     event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy},
     platform::{
         run_return::EventLoopExtRunReturn,
-        windows::{IconExtWindows, WindowExtWindows},
+        windows::{IconExtWindows, WindowBuilderExtWindows, WindowExtWindows},
     },
     window::{Icon, WindowBuilder},
 };
@@ -96,10 +96,14 @@ pub fn abrir(dados: Dados, porta: u16, srv: Arc<tiny_http::Server>) -> ExitCode 
     let mut laco = EventLoopBuilder::<Pedido>::with_user_event().build();
     let m: Value = std::fs::read(&medidas).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     let lado = |k: &str, padrao: f64| m[k].as_f64().unwrap_or(padrao).clamp(360.0, 10000.0);
+    // Numa tela pequena, a janela não pode nascer maior do que ela. Sobra espaço para a barra de tarefas.
+    let tela = laco.primary_monitor().map_or(LogicalSize::new(10000.0, 10000.0), |t| t.size().to_logical::<f64>(t.scale_factor()));
+    let (w, h) = (lado("w", 1200.0).min(tela.width - 40.0), lado("h", 800.0).min(tela.height - 100.0));
     let janela = WindowBuilder::new()
         .with_title("Caderno")
         .with_window_icon(Icon::from_resource(1, None).ok())
-        .with_inner_size(LogicalSize::new(lado("w", 1200.0), lado("h", 800.0)))
+        .with_taskbar_icon(Icon::from_resource(1, Some(PhysicalSize::new(256, 256))).ok())
+        .with_inner_size(LogicalSize::new(w, h))
         .with_min_inner_size(LogicalSize::new(360.0, 360.0))
         .with_maximized(m["max"] == true)
         .build(&laco);

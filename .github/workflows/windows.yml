@@ -23,6 +23,13 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: alvo-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: alvo-${{ hashFiles('Cargo.lock') }}-
       - name: Compila
         run: |
           rustup update stable --no-self-update && rustup default stable
@@ -53,7 +60,10 @@ jobs:
         run: node testes/ui.js target/release/caderno.exe fix saida/ui-grande grande
       - name: Testes da janela
         if: '!cancelled()'
-        run: node testes/janela_windows.js target/release/caderno.exe fix saida/janela
+        # A porta de testes do WebView2. Como administrador, ele só aceita esta configuração pelo registro.
+        run: |
+          MSYS2_ARG_CONV_EXCL='*' reg add 'HKLM\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments' /v caderno.exe /t REG_SZ /d '--remote-debugging-port=9333' /f
+          node testes/janela_windows.js target/release/caderno.exe fix saida/janela
       - name: Teste do instalador
         if: '!cancelled()'
         shell: pwsh
@@ -62,6 +72,7 @@ jobs:
           Start-Process pronto\Caderno-1.0.0-instalador.exe /S -Wait
           if (!(Test-Path "$d\caderno.exe") -or !(Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Caderno.lnk")) { throw 'não instalou' }
           Start-Process "$d\caderno.exe"; Start-Sleep 6
+          if ((Get-Process caderno).MainWindowTitle -ne 'Caderno' -or !(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | ? CommandLine -match 'caderno.exe')) { throw 'a janela não abriu' }
           if (!(Test-Path "$env:USERPROFILE\Caderno\paginas")) { throw 'pasta padrão' }
           $p=Start-Process pronto\Caderno-1.0.0-instalador.exe /S -Wait -PassThru
           if ($p.ExitCode -ne 2) { throw "instalou por cima do programa aberto: $($p.ExitCode)" }
@@ -80,4 +91,6 @@ jobs:
         if: '!cancelled()'
         with:
           name: fotos
-          path: saida/**/*.png
+          path: |
+            saida/**/*.png
+            !saida/**/arquivos/**
