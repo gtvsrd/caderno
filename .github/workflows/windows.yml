@@ -57,7 +57,8 @@ jobs:
           for c in editor bancos paginas copias queda claro celular; do node testes/ui.js target/release/caderno.exe fix saida/ui-$c $c || F=1; done; exit ${F:-0}
       - name: Importação grande pela tela
         if: '!cancelled()'
-        run: node testes/ui.js target/release/caderno.exe fix saida/ui-grande grande
+        # O disco destas máquinas é lento e varia muito: aqui, o limite só acusa uma piora grande.
+        run: LIMITE_MS=3000 node testes/ui.js target/release/caderno.exe fix saida/ui-grande grande
       - name: Testes da janela
         if: '!cancelled()'
         # A porta de testes do WebView2. Como administrador, ele só aceita esta configuração pelo registro.
@@ -78,9 +79,6 @@ jobs:
           mkdir -Force saida/instalado | Out-Null
           $b=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object Drawing.Bitmap $b.Width,$b.Height
           [Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size); $i.Save("$pwd\saida\instalado\tela.png")
-          [Drawing.Icon]::ExtractAssociatedIcon("$d\caderno.exe").ToBitmap().Save("$pwd\saida\instalado\icone.png")
-          $u=Add-Type -PassThru -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h,int m,IntPtr w,IntPtr l);'
-          $h=(Get-Process caderno).MainWindowHandle; "icones da janela: $($u::SendMessage($h,0x7F,0,0)) $($u::SendMessage($h,0x7F,1,0))"
           $p=Start-Process pronto\Caderno-1.0.0-instalador.exe /S -Wait -PassThru
           if ($p.ExitCode -ne 2) { throw "instalou por cima do programa aberto: $($p.ExitCode)" }
           (Get-Process caderno).CloseMainWindow(); Start-Sleep 5
