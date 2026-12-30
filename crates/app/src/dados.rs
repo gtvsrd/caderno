@@ -471,7 +471,17 @@ impl Dados {
                 Some((t, false)) => fs::remove_file(t)?,
                 None => {}
             }
+            #[cfg(unix)]
             self.sincroniza(&novos)?;
+            // Arquivo por arquivo, isto leva mais tempo do que a importação toda. Pode terminar depois: até lá, só uma queda
+            // de energia estragaria as páginas novas, e o .zip escolhido continua onde estava para importar de novo.
+            #[cfg(windows)]
+            std::thread::spawn(move || {
+                for p in novos {
+                    // Uma página já apagada ou trocada não precisa mais disto.
+                    if let Ok(f) = File::options().write(true).open(p) { let _ = f.sync_all(); }
+                }
+            });
             Ok(())
         };
         if let Err(e) = guarda() {
@@ -496,16 +506,12 @@ impl Dados {
     /// Garante no disco os arquivos novos. O Windows só faz isso com o disco todo para administradores.
     #[cfg(windows)]
     fn sincroniza(&self, novos: &[PathBuf]) -> io::Result<()> {
-        // Primeiro manda todos ao disco, sem esperar por cada um. A última confirmação vale para o disco inteiro.
         novos.par_iter().try_for_each(|p| match File::options().write(true).open(p) {
-            Ok(f) => crate::sistema_windows::envia_ao_disco(&f),
+            Ok(f) => f.sync_all(),
             // A cópia de um original só de leitura continua só de leitura.
             Err(e) if e.kind() == io::ErrorKind::PermissionDenied => Ok(()),
             Err(e) => Err(e),
-        })?;
-        let t = self.pasta.join("arquivos").join(format!(".tmp-{}", novo_id()));
-        File::create(&t)?.sync_all()?;
-        fs::remove_file(t)
+        })
     }
     fn abre_copia(&self, l: Vec<Arquivo>, tmp: Option<PathBuf>) -> Res<Value> {
         let (mut paginas, mut arquivos) = (vec![], vec![]);

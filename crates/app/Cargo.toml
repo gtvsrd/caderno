@@ -27,7 +27,7 @@ rustix = { version = "1", features = ["fs"] }
 gtk = { version = "0.19", optional = true }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Wdk_Storage_FileSystem", "Win32_Foundation", "Win32_System_Console", "Win32_System_IO", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 rfd = { version = "0.18", optional = true, default-features = false }
 raw-window-handle = { version = "0.6", optional = true }
 
