@@ -46,6 +46,13 @@ struct Ed {
     sel: Option<H>,
     cur: Option<H>,
 }
+/// Onde um bloco arrastado vai cair em relação ao bloco sob o mouse.
+#[derive(Clone, Copy, PartialEq)]
+enum Lado {
+    Antes,
+    Depois,
+    Direita,
+}
 #[derive(Clone)]
 struct Cmd {
     m: Rc<Menu>,
@@ -59,9 +66,11 @@ thread_local! {
     static MATE: LatexToMathML = LatexToMathML::new(MathCoreConfig::default(), vec![]).unwrap();
     static ARRASTA: RefCell<Option<H>> = const { RefCell::new(None) };
     static ALCA_B: RefCell<Option<H>> = const { RefCell::new(None) };
-    static GUIA_A: RefCell<Option<(H, bool)>> = const { RefCell::new(None) };
+    static GUIA_A: RefCell<Option<(H, Lado)>> = const { RefCell::new(None) };
     static ALCA: H = faz_alca();
     static GUIA: H = { let g = el("div.guia"); g.set_hidden(true); g };
+    static BORDA: H = faz_borda();
+    static BORDA_C: RefCell<Option<H>> = const { RefCell::new(None) };
     static BS: H = faz_barra();
 }
 fn ed<T>(f: impl FnOnce(&mut Ed) -> T) -> Option<T> {
@@ -79,7 +88,11 @@ pub fn aberto() -> bool {
 pub fn fecha() {
     BS.with(|b| b.set_hidden(true));
     ALCA.with(|a| a.set_hidden(true));
+    BORDA.with(|b| b.set_hidden(true));
     ED.set(None)
+}
+pub fn borda() -> H {
+    BORDA.with(Clone::clone)
 }
 pub fn alca() -> H {
     ALCA.with(Clone::clone)
@@ -247,9 +260,7 @@ pub fn montar(raiz: &H) {
         }))))
     }
     raiz.qa("hr").iter().for_each(fixo);
-    for e in raiz.qa(".col") {
-        if let Some(w) = e.d("w") { estilo(&e, "flex-grow", &w) }
-    }
+    raiz.qa(".cols").iter().for_each(ajusta_cols);
     for e in raiz.qa("pre") {
         e.set_attribute("spellcheck", "false").unwrap();
         pintar_codigo(&e)
@@ -1166,6 +1177,8 @@ fn apagar_inicio(f: &H) -> bool {
             let b = if cx.m(".cb") { cx.mae().unwrap() } else { cx.clone() };
             troca(&b, &nos(&cx));
             cursor(f, 0)
+        } else if cx.m(".col") {
+            if vazio_f(f) { apagar_na_coluna(f, &cx) }
         } else if cx.m(".tb") {
             let h = cx.ant().unwrap();
             let o = h.unchecked_ref::<Node>().text_content().unwrap_or_default().encode_utf16().count() as u32;
@@ -1697,22 +1710,37 @@ fn faz_alca() -> H {
     a.set_hidden(true);
     a
 }
+/// O elemento mais próximo de uma altura da tela.
+fn mais_perto(l: Vec<H>, y: f64) -> Option<H> {
+    let d = |e: &H| {
+        let q = e.ret();
+        (q.top() - y).max(y - q.bottom()).max(0.0)
+    };
+    l.into_iter().filter(|e| e.ret().height() > 0.0).min_by(|a, b| d(a).total_cmp(&d(b)))
+}
+/// O bloco em um ponto da tela. Nos espaços vazios vale o mais próximo; no vão entre colunas, o da coluna à direita.
 pub fn achar_bloco(x: f64, y: f64) -> Option<H> {
     let r = raiz()?;
     let q = r.ret();
     if y < q.top() || y > q.bottom() {
         return None;
     }
-    let l = doc().elements_from_point(x.max(q.left() + 3.0).min(q.right() - 3.0) as f32, y as f32);
-    let n = l.iter().map(|e| e.unchecked_into::<H>()).find(|e| r.contains(Some(e)) && !igual(e, &r))?;
-    let b = bloco_de(Some(&n))?;
-    if !e_lista(&b) {
-        return Some(b);
+    let x = x.max(q.left() + 3.0).min(q.right() - 3.0);
+    let l = doc().elements_from_point(x as f32, y as f32);
+    let n = l.iter().map(|e| e.unchecked_into::<H>()).find(|e| r.contains(Some(e)) && !igual(e, &r));
+    let mut b = n.and_then(|n| bloco_de(Some(&n))).or_else(|| mais_perto(r.els(), y))?;
+    while b.m(".cols") {
+        let na_altura = |c: &H| {
+            let q = c.ret();
+            y >= q.top() && y <= q.bottom()
+        };
+        let mut cs = b.els();
+        if cs.iter().any(na_altura) { cs.retain(na_altura) }
+        let Some(c) = cs.iter().find(|c| x <= c.ret().right()).or(cs.last()) else { break };
+        let Some(k) = mais_perto(c.els(), y) else { break };
+        b = k
     }
-    b.els().into_iter().find(|l| {
-        let q = l.ret();
-        y >= q.top() && y <= q.bottom()
-    }).or(Some(b))
+    if e_lista(&b) { mais_perto(b.els(), y).or(Some(b)) } else { Some(b) }
 }
 /// O mouse está entre o bloco e a alça dele? Nesse trecho pode haver outro bloco, como a coluna ao lado ou o item de fora
 /// de uma lista, e trocar para ele tiraria a alça de baixo do mouse.
@@ -1721,9 +1749,173 @@ fn a_caminho(a: &H, x: f64, y: f64) -> bool {
     let (a, b) = (a.ret(), b.ret());
     x >= a.left() - 6.0 && x < b.left() && y >= a.top().min(b.top()) - 6.0 && y <= a.bottom().max(b.bottom()) + 6.0
 }
+/* ---- colunas ---- */
+/// Largura relativa de cada coluna. As que não têm largura guardada recebem a média das outras.
+fn pesos(g: &H) -> Vec<f64> {
+    let v: Vec<Option<f64>> = g.els().iter().map(|c| c.d("w").and_then(|w| w.trim_end_matches('%').parse().ok()).filter(|w: &f64| *w > 0.0)).collect();
+    let (n, soma) = v.iter().flatten().fold((0.0, 0.0), |(n, s), w| (n + 1.0, s + w));
+    v.iter().map(|w| w.unwrap_or(if n > 0.0 { soma / n } else { 1.0 })).collect()
+}
+fn ajusta_cols(g: &H) {
+    for (c, w) in g.els().iter().zip(pesos(g)) {
+        estilo(c, "flex-grow", &w.to_string())
+    }
+}
+fn poe_pesos(g: &H, v: &[f64]) {
+    let soma: f64 = v.iter().sum();
+    for (c, w) in g.els().iter().zip(v) {
+        c.poe_d("w", &((w / soma * 10000.0).round() / 100.0).to_string())
+    }
+    ajusta_cols(g)
+}
+/// Depois de criar ou tirar uma coluna: se havia larguras escolhidas, a soma volta a 100.
+fn acerta_pesos(g: &H) {
+    if g.els().iter().any(|c| c.d("w").is_some()) { poe_pesos(g, &pesos(g)) } else { ajusta_cols(g) }
+}
+fn nova_coluna(c: &H, depois: bool, k: &H) -> H {
+    let n = el("div.col").c(k);
+    if depois { depois_de(c, &n) } else { antes(c, &n) }
+    acerta_pesos(&c.mae().unwrap());
+    n
+}
+/// Tira uma coluna. Quando sobra só uma, o conteúdo dela volta a ocupar a página toda.
+fn tira_coluna(c: &H) {
+    let g = c.mae().unwrap();
+    tira(c);
+    match g.els().as_slice() {
+        [] => tira(&g),
+        [u] => troca(&g, &nos(u)),
+        _ => acerta_pesos(&g),
+    }
+}
+fn tira_se_vazia(c: Option<H>) {
+    if let Some(c) = c.filter(|c| c.is_connected() && c.child_element_count() == 0) { tira_coluna(&c) }
+}
+/// Backspace em um parágrafo vazio no topo de uma coluna.
+fn apagar_na_coluna(f: &H, c: &H) {
+    let folhas = |e: H| e.qa(FOLHA).into_iter().filter(|x| x.perto(".dbe").is_none()).collect::<Vec<_>>();
+    if let Some(p) = f.prox() {
+        tira(f);
+        if p.m(FOLHA) { cursor(&p, 0) } else if let Some(k) = folhas(p).first() { cursor(k, 0) }
+        return;
+    }
+    let (a, p) = (c.ant().and_then(|a| folhas(a).pop()), c.prox().and_then(|p| folhas(p).into_iter().next()));
+    tira_coluna(c);
+    if let Some(a) = a { cursor(&a, FIM) } else if let Some(p) = p { cursor(&p, 0) }
+}
+fn menu_coluna(anc: &H, c: &H) {
+    let g = c.mae().unwrap();
+    let mut l = vec![];
+    for (t, ic, dep) in [("Coluna à esquerda", "left", false), ("Coluna à direita", "right", true)] {
+        l.push(it(t, ic, com!(c; move || {
+            let p = p_vazio();
+            nova_coluna(&c, dep, &p);
+            cursor(&p, 0);
+            gravar()
+        })))
+    }
+    for (t, ic, v, dep) in [("Mover coluna para a esquerda", "back", c.ant(), false), ("Mover coluna para a direita", "chev", c.prox(), true)] {
+        let Some(v) = v else { continue };
+        l.push(it(t, ic, com!(c; move || {
+            if dep { depois_de(&v, &c) } else { antes(&v, &c) }
+            gravar()
+        })))
+    }
+    if g.els().iter().any(|c| c.d("w").is_some()) { l.push(it("Igualar larguras", "wide", com!(g; move || igualar(&g)))) }
+    l.push(sep());
+    l.push(it("Texto acima das colunas", "up", com!(g; move || texto_fora(&g, false))));
+    l.push(it("Texto abaixo das colunas", "down", com!(g; move || texto_fora(&g, true))));
+    l.push(it("Desfazer colunas", "menu", com!(g; move || {
+        troca(&g, &g.els().iter().flat_map(|c| nos(c)).collect::<Vec<_>>());
+        gravar()
+    })));
+    l.push(it("Excluir coluna", "lixo", com!(c; move || {
+        tira_coluna(&c);
+        gravar()
+    })).perigo());
+    menu(anc, l);
+}
+fn igualar(g: &H) {
+    g.els().iter().for_each(|c| c.tira_d("w"));
+    ajusta_cols(g);
+    gravar()
+}
+fn texto_fora(g: &H, depois: bool) {
+    let p = p_vazio();
+    if depois { depois_de(g, &p) } else { antes(g, &p) }
+    cursor(&p, 0);
+    gravar()
+}
+/// Faixa entre duas colunas, para mudar a largura delas. Fica junto da coluna da esquerda: o resto do vão é da alça.
+fn faz_borda() -> H {
+    const MENOR: f64 = 100.0;
+    let g = el("div.borda").a("title", "Arraste para mudar a largura; dois cliques para igualar");
+    g.set_hidden(true);
+    // Posição inicial do mouse, larguras de todas as colunas e qual delas está à esquerda da faixa.
+    type Puxa = (f64, Vec<f64>, usize, Option<Vec<f64>>);
+    let ini: Rc<RefCell<Option<Puxa>>> = Rc::default();
+    ouvir(&g, "pointerdown", com!(g, ini; move |e: PointerEvent| {
+        let Some(a) = BORDA_C.with_borrow(Clone::clone).filter(|_| e.button() == 0) else { return };
+        e.prevent_default();
+        let _ = g.set_pointer_capture(e.pointer_id());
+        let cs = a.mae().unwrap().els();
+        let Some(i) = cs.iter().position(|c| igual(c, &a)) else { return };
+        ini.replace(Some((e.client_x() as f64, cs.iter().map(|c| c.ret().width()).collect(), i, None)));
+    }));
+    ouvir(&g, "pointermove", com!(g, ini; move |e: PointerEvent| {
+        let mut ini = ini.borrow_mut();
+        let (Some((x, w, i, fim)), Some(a)) = (ini.as_mut(), BORDA_C.with_borrow(Clone::clone)) else { return };
+        let (l, r) = (w[*i], w[*i + 1]);
+        let d = (e.client_x() as f64 - *x).min(r - MENOR).max(MENOR - l);
+        if d == 0.0 && fim.is_none() || l + r < 2.0 * MENOR { return }
+        let mut n = w.clone();
+        n[*i] += d;
+        n[*i + 1] -= d;
+        for (c, w) in a.mae().unwrap().els().iter().zip(&n) {
+            estilo(c, "flex-grow", &w.to_string())
+        }
+        *fim = Some(n);
+        poe_borda(&g, &a)
+    }));
+    for ev in ["pointerup", "pointercancel"] {
+        ouvir(&g, ev, com!(ini; move |_: PointerEvent| {
+            let Some((_, _, _, Some(n))) = ini.take() else { return };
+            let Some(m) = BORDA_C.with_borrow(Clone::clone).and_then(|a| a.mae()) else { return };
+            poe_pesos(&m, &n);
+            gravar()
+        }))
+    }
+    ouvir(&g, "dblclick", |_: Event| if let Some(m) = BORDA_C.with_borrow(Clone::clone).and_then(|a| a.mae()) { igualar(&m) });
+    g
+}
+fn poe_borda(g: &H, a: &H) {
+    let vw = id("view");
+    let (v, p) = (vw.ret(), a.ret());
+    px(g, "left", p.right() - 4.0 - v.left() + vw.scroll_left() as f64);
+    px(g, "top", p.top() - v.top() + vw.scroll_top() as f64);
+    px(g, "height", p.height())
+}
+fn pos_borda(t: &H, x: f64, y: f64) {
+    let g = borda();
+    if igual(t, &g) {
+        return;
+    }
+    let par = t.perto(".cols").filter(|c| c.perto(".ed").is_some()).and_then(|c| {
+        let cs = c.els();
+        cs.windows(2).find(|w| {
+            let (p, q) = (w[0].ret(), w[1].ret());
+            y >= p.top() && y <= p.bottom() && q.left() > p.right() && x >= p.right() - 4.0 && x <= p.right() + 6.0
+        }).map(|w| w[0].clone())
+    });
+    g.set_hidden(par.is_none());
+    if let Some(a) = &par { poe_borda(&g, a) }
+    BORDA_C.set(par)
+}
+
 fn pos_alca(e: &MouseEvent) {
     let a = alca();
     let Some(t) = alvo(e).filter(|t| aberto() && ARRASTA.with_borrow(|a| a.is_none()) && pop_aberto().is_none() && e.buttons() == 0 && !a.contains(Some(t))) else { return };
+    pos_borda(&t, e.client_x() as f64, e.client_y() as f64);
     if a_caminho(&a, e.client_x() as f64, e.client_y() as f64) {
         return;
     }
@@ -1734,44 +1926,84 @@ fn pos_alca(e: &MouseEvent) {
     let vw = id("view");
     let (v, q) = (vw.ret(), b.ret());
     let titulo = matches!(b.tag_name().as_str(), "H1" | "H2" | "H3" | "H4");
+    let junto = b.perto(".col").is_some();
+    a.cl("junto", junto);
     a.set_hidden(false);
-    px(&a, "left", (q.left() - v.left() + vw.scroll_left() as f64 - if b.tag_name() == "LI" { 72.0 } else { 50.0 }).max(0.0));
+    px(&a, "left", (q.left() - v.left() + vw.scroll_left() as f64 - if b.tag_name() == "LI" { 72.0 } else { 50.0 } + if junto { 6.0 } else { 0.0 }).max(0.0));
     px(&a, "top", q.top() - v.top() + vw.scroll_top() as f64 + if titulo { 4.0 } else { 0.0 });
     ALCA_B.set(Some(b))
 }
 fn sobre_bloco(e: &DragEvent) {
     let Some(ar) = ARRASTA.with_borrow(Clone::clone) else { return };
     let g = guia();
-    let Some(b) = achar_bloco(e.client_x() as f64, e.client_y() as f64).filter(|b| !ar.contains(Some(b))) else {
+    let (x, y) = (e.client_x() as f64, e.client_y() as f64);
+    let Some(b) = achar_bloco(x, y).filter(|b| !ar.contains(Some(b))) else {
         g.set_hidden(true);
         return GUIA_A.set(None);
     };
     e.prevent_default();
-    let a = if b.tag_name() == "LI" && ar.tag_name() != "LI" { soltar_nivel(&b) } else { b };
     let vw = id("view");
-    let (q, v) = (a.ret(), vw.ret());
-    let depois = e.client_y() as f64 > q.top() + q.height() / 2.0;
-    g.set_hidden(false);
-    px(&g, "left", q.left() - v.left());
-    px(&g, "width", q.width());
-    px(&g, "top", (if depois { q.bottom() } else { q.top() }) - v.top() + vw.scroll_top() as f64);
-    GUIA_A.set(Some((a, depois)))
+    let v = vw.ret();
+    let poe = |l: f64, t: f64, w: f64, h: f64| {
+        g.set_hidden(false);
+        px(&g, "left", l - v.left() + vw.scroll_left() as f64);
+        px(&g, "top", t - v.top() + vw.scroll_top() as f64);
+        px(&g, "width", w);
+        px(&g, "height", h)
+    };
+    // Na borda de cima ou de baixo de um grupo de colunas, o bloco sai dele.
+    let fora = b.perto(".cols").filter(|c| !ar.contains(Some(c))).filter(|c| {
+        let q = c.ret();
+        y < q.top() + 6.0 || y > q.bottom() - 6.0
+    });
+    // Perto da borda direita, o bloco vira uma coluna nova ao lado.
+    let topo = if b.tag_name() == "LI" { soltar_nivel(&b) } else { b.clone() };
+    let lado = topo.mae().filter(|_| fora.is_none() && !topo.contains(Some(&ar)) && !ar.m(".cols") && ar.q(".cols").is_none()).and_then(|m| {
+        let c = if m.m(".col") { m } else if m.m(".ed") { topo.clone() } else { return None };
+        let q = c.ret();
+        (x > q.right() - (q.width() * 0.2).min(48.0)).then_some(c)
+    });
+    if let Some(c) = lado {
+        let q = c.ret();
+        poe(q.right() + if c.m(".col") { 23.0 } else { 4.0 }, q.top(), 3.0, q.height());
+        return GUIA_A.set(Some((c, Lado::Direita)));
+    }
+    let a = fora.unwrap_or(if ar.tag_name() == "LI" { b } else { topo });
+    let q = a.ret();
+    let depois = y > q.top() + q.height() / 2.0;
+    poe(q.left(), if depois { q.bottom() } else { q.top() } - 1.0, q.width(), 3.0);
+    GUIA_A.set(Some((a, if depois { Lado::Depois } else { Lado::Antes })))
 }
 /// Termina o arraste de um bloco. Devolve falso se nenhum bloco estava sendo arrastado.
 pub fn soltar_bloco(e: &DragEvent) -> bool {
     let Some(mut b) = ARRASTA.with_borrow(Clone::clone) else { return false };
     let g = guia();
-    let Some((a, depois)) = GUIA_A.take().filter(|_| !g.hidden()) else { return true };
+    let Some((a, lado)) = GUIA_A.take().filter(|_| !g.hidden()) else { return true };
     e.prevent_default();
     let l = b.mae().unwrap();
+    let de = b.perto(".col");
     if b.tag_name() == "LI" && a.tag_name() != "LI" {
         let n = casca(&l);
         n.remove_attribute("start").unwrap();
         b.poe(&n);
         b = n
     }
-    if depois { depois_de(&a, &b) } else { antes(&a, &b) }
+    match lado {
+        Lado::Antes => antes(&a, &b),
+        Lado::Depois => depois_de(&a, &b),
+        Lado::Direita if a.m(".col") => {
+            nova_coluna(&a, true, &b);
+        }
+        Lado::Direita => {
+            let c = el("div.col");
+            let g = el("div.cols").c(&c);
+            antes(&a, &g);
+            a.poe(&c);
+            nova_coluna(&c, true, &b);
+        }
+    }
     if e_lista(&l) && l.child_element_count() == 0 { tira(&l) }
+    tira_se_vazia(de);
     ARRASTA.set(None);
     g.set_hidden(true);
     arrumar();
@@ -1894,6 +2126,7 @@ fn menu_bloco(anc: &H, b: &H) {
             gravar()
         })))
     }
+    if let Some(c) = b.perto(".col") { l.push(it("Coluna…", "wide", com!(anc; move || menu_coluna(&anc, &c)))) }
     l.push(sep());
     l.push(it("Mover para cima", "up", com!(b; move || mover_bloco(&b, true))).dica("Ctrl+Shift+↑"));
     l.push(it("Mover para baixo", "down", com!(b; move || mover_bloco(&b, false))).dica("Ctrl+Shift+↓"));
@@ -1904,8 +2137,10 @@ fn menu_bloco(anc: &H, b: &H) {
             return apagar_ilha();
         }
         let l = b.mae().unwrap();
+        let c = b.perto(".col");
         tira(&b);
         if e_lista(&l) && l.child_element_count() == 0 { tira(&l) }
+        tira_se_vazia(c);
         arrumar();
         gravar()
     })).perigo());
@@ -2009,6 +2244,8 @@ pub fn liga() {
     ouvir(&doc(), "keydown", |e: KeyboardEvent| {
         let solto = doc().active_element().is_none_or(|a| igual(&a, &corpo()));
         if solto && ilha().is_some() && matches!(e.key().as_str(), "Backspace" | "Delete" | "Enter" | "ArrowDown" | "ArrowUp") { teclado(&e) }
+        // Mudar uma coluna de largura não põe o cursor no texto, mas também se desfaz.
+        if solto && aberto() && (e.ctrl_key() || e.meta_key()) && matches!(e.key().to_lowercase().as_str(), "z" | "y") { teclado(&e) }
     });
     let v = id("view");
     ouvir(&v, "mousemove", |e: MouseEvent| pos_alca(&e));

@@ -242,7 +242,7 @@ fn mostrar(i: &str, manter: bool) {
     a = a.c(editor::abrir(&p));
     ouvir(&a, "click", |e: MouseEvent| if alvo(&e).is_some_and(|t| igual(&t, &deste(&e))) { editor::clique_abaixo(e.client_y() as f64) });
     v.esvazia();
-    for x in capa.into_iter().chain([a, editor::alca(), editor::guia()]) {
+    for x in capa.into_iter().chain([a, editor::alca(), editor::borda(), editor::guia()]) {
         x.poe(&v)
     }
     v.set_scroll_top(if manter { y } else { 0 });
