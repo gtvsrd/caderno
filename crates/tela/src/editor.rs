@@ -486,6 +486,9 @@ fn aplicar(x: Passo) {
     let Some(r) = raiz() else { return };
     r.so(nos(&limpo(&x.0)));
     montar(&r);
+    // Os blocos são outros: a alça e a faixa de largura voltam quando o mouse se mexer.
+    ALCA.with(|a| a.set_hidden(true));
+    BORDA.with(|b| b.set_hidden(true));
     arrumar();
     mudar(&pagina(), |p| p.html = x.0);
     if let Some((p, f)) = x.1.and_then(|p| Some((p, folhas().get(p.i)?.clone()))) { cursor(&f, p.o) }
