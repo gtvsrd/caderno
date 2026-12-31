@@ -1,7 +1,7 @@
 # Compila a partir desta pasta do repositório: cd pacote/arch && makepkg -si
 pkgname=caderno
 pkgver=1.0.0
-pkgrel=4
+pkgrel=5
 pkgdesc="Notas, tarefas e bancos de dados offline, com importação do Notion"
 arch=(x86_64)
 url="https://github.com/gtvsrd/caderno"

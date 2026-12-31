@@ -23,7 +23,7 @@ cd caderno/pacote/arch
 makepkg -si
 ```
 
-Quem já tem o pacote pronto usa `sudo pacman -U caderno-1.0.0-4-x86_64.pkg.tar.zst`.
+Quem já tem o pacote pronto usa `sudo pacman -U caderno-1.0.0-5-x86_64.pkg.tar.zst`.
 
 ### AppImage
 

@@ -252,11 +252,7 @@ pub fn montar(raiz: &H) {
         fixo(&e);
         if let Some(f) = e.d("f") { e.so(el("img").a("src", &url_arq(&f)).a("alt", "")) }
         e.set_onclick(Some(&cb(com!(e; move |_: Event| if aberto() {
-            escolher_icone(&e, false, com!(e; move |i| {
-                e.tira_d("f");
-                e.set_text_content(Some(&i.and_then(|i| i.t).unwrap_or_default()));
-                gravar()
-            }))
+            icone_destaque(&e, &e)
         }))))
     }
     raiz.qa("hr").iter().for_each(fixo);
@@ -1915,6 +1911,18 @@ fn pos_borda(t: &H, x: f64, y: f64) {
     BORDA_C.set(par)
 }
 
+/// Borda esquerda a partir da qual a alça de um bloco fica livre: fora do destaque e da citação, para não cobrir o ícone
+/// nem a barra. O segundo valor diz se a alça saiu de um deles.
+fn margem(b: &H) -> (f64, bool) {
+    let (mut l, mut saiu, mut e) = (b.ret().left(), false, b.clone());
+    while let Some(m) = e.mae().filter(|m| !m.m(".ed")) {
+        if m.m("aside,blockquote") { (l, saiu) = (m.ret().left(), true) }
+        // Da segunda coluna em diante, a alça fica no vão.
+        if m.m(".col") && m.ant().is_some_and(|a| (a.ret().top() - m.ret().top()).abs() < 1.0) { break }
+        e = m
+    }
+    (l, saiu)
+}
 fn pos_alca(e: &MouseEvent) {
     let a = alca();
     let Some(t) = alvo(e).filter(|t| aberto() && ARRASTA.with_borrow(|a| a.is_none()) && pop_aberto().is_none() && e.buttons() == 0 && !a.contains(Some(t))) else { return };
@@ -1926,14 +1934,18 @@ fn pos_alca(e: &MouseEvent) {
         if t.perto(".page").is_none() { a.set_hidden(true) }
         return;
     };
+    // Destaque de um bloco só: a alça é do destaque.
+    let b = b.mae().filter(|m| m.m(".cb") && m.child_element_count() == 1).and_then(|m| m.mae()).unwrap_or(b);
     let vw = id("view");
-    let (v, q) = (vw.ret(), b.ret());
+    let (v, q, (esq, saiu)) = (vw.ret(), b.ret(), margem(&b));
     let titulo = matches!(b.tag_name().as_str(), "H1" | "H2" | "H3" | "H4");
     let junto = b.perto(".col").is_some();
+    // Números de dois ou mais algarismos ocupam mais espaço antes do item.
+    let numero = b.mae().filter(|l| l.tag_name() == "OL").map_or(0.0, |l| ((inicio_ol(&l) + indice(&b) as i32).to_string().len() - 1) as f64 * 9.0);
     a.cl("junto", junto);
     a.set_hidden(false);
-    px(&a, "left", (q.left() - v.left() + vw.scroll_left() as f64 - if b.tag_name() == "LI" { 72.0 } else { 50.0 } + if junto { 6.0 } else { 0.0 }).max(0.0));
-    px(&a, "top", q.top() - v.top() + vw.scroll_top() as f64 + if titulo { 4.0 } else { 0.0 });
+    px(&a, "left", (esq - v.left() + vw.scroll_left() as f64 - if b.tag_name() == "LI" && !saiu { 72.0 + numero } else { 50.0 } + if junto { 6.0 } else { 0.0 }).max(0.0));
+    px(&a, "top", q.top() - v.top() + vw.scroll_top() as f64 + if titulo { 4.0 } else if b.tag_name() == "ASIDE" { 12.0 } else { 0.0 });
     ALCA_B.set(Some(b))
 }
 fn sobre_bloco(e: &DragEvent) {
@@ -2052,8 +2064,37 @@ fn col_tab(c: &H, depois: bool) {
     gravar()
 }
 const LINGUAS: [&str; 19] = ["", "javascript", "typescript", "python", "html", "css", "sql", "bash", "json", "java", "c", "cpp", "csharp", "php", "ruby", "go", "rust", "yaml", "markdown"];
+fn pinta(a: &H, c: String) {
+    let mut v: Vec<String> = a.class_name().split_whitespace().filter(|x| !x.starts_with("k-") && !x.starts_with("b-") && *x != "cur").map(Into::into).collect();
+    if !c.is_empty() { v.push(c) }
+    a.set_class_name(&v.join(" "));
+    gravar()
+}
+fn icone_destaque(anc: &H, i: &H) {
+    escolher_icone(anc, false, com!(i; move |n| {
+        i.tira_d("f");
+        i.set_text_content(Some(&n.and_then(|n| n.t).unwrap_or_default()));
+        gravar()
+    }))
+}
+fn menu_destaque(anc: &H, d: &H) {
+    let mut l = vec![];
+    if let Some(i) = d.q(".ico") { l.push(it("Ícone", "star", com!(anc; move || icone_destaque(&anc, &i)))) }
+    l.push(it("Cor do destaque", "cor", com!(anc, d; move || menu_cor(&anc, com!(d; move |c| pinta(&d, c))))));
+    l.push(it("Desfazer destaque", "menu", com!(d; move || {
+        if let Some(c) = d.q(".cb") { troca(&d, &nos(&c)) }
+        gravar()
+    })));
+    l.push(it("Excluir destaque", "lixo", com!(d; move || {
+        let c = d.mae().and_then(|m| m.perto(".col"));
+        tira(&d);
+        tira_se_vazia(c);
+        gravar()
+    })).perigo());
+    menu(anc, l);
+}
 fn menu_bloco(anc: &H, b: &H) {
-    let f = if b.m(FOLHA) { Some(b.clone()) } else if b.m(".tog") { b.q(".th") } else { None };
+    let f = if b.m(FOLHA) { Some(b.clone()) } else if b.m(".tog") { b.q(".th") } else if b.m("aside") { b.q(".cb").and_then(|c| c.pri()).filter(|f| f.m(FOLHA)) } else { None };
     let cel = b.m(".tw").then(|| ed(|e| e.cur.clone()).flatten().filter(|c| b.contains(Some(c)) && celula_tab(c)).or_else(|| b.q("td,th"))).flatten();
     let mut l = vec![];
     if let Some(f) = f {
@@ -2068,13 +2109,7 @@ fn menu_bloco(anc: &H, b: &H) {
         })))
     }
     if !b.m(".img,.fl,.bm,.dbe,.toc,.pl,hr,pre,.cols") {
-        l.push(it("Cor", "cor", com!(anc, b; move || menu_cor(&anc, com!(b; move |c| {
-            let a = if b.m(".tw") { b.q("table").unwrap() } else { b.clone() };
-            let mut v: Vec<String> = a.class_name().split_whitespace().filter(|x| !x.starts_with("k-") && !x.starts_with("b-") && *x != "cur").map(Into::into).collect();
-            if !c.is_empty() { v.push(c) }
-            a.set_class_name(&v.join(" "));
-            gravar()
-        })))))
+        l.push(it("Cor", "cor", com!(anc, b; move || menu_cor(&anc, com!(b; move |c| pinta(&if b.m(".tw") { b.q("table").unwrap() } else { b.clone() }, c))))))
     }
     if b.tag_name() == "PRE" {
         l.push(it("Copiar código", "copy", com!(b; move || spawn(com!(b; async move {
@@ -2129,6 +2164,7 @@ fn menu_bloco(anc: &H, b: &H) {
             gravar()
         })))
     }
+    if let Some(d) = b.perto("aside") { l.push(it("Destaque…", "star", com!(anc; move || menu_destaque(&anc, &d)))) }
     if let Some(c) = b.perto(".col") { l.push(it("Coluna…", "wide", com!(anc; move || menu_coluna(&anc, &c)))) }
     l.push(sep());
     l.push(it("Mover para cima", "up", com!(b; move || mover_bloco(&b, true))).dica("Ctrl+Shift+↑"));
