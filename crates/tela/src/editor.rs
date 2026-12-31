@@ -1714,9 +1714,19 @@ pub fn achar_bloco(x: f64, y: f64) -> Option<H> {
         y >= q.top() && y <= q.bottom()
     }).or(Some(b))
 }
+/// O mouse está entre o bloco e a alça dele? Nesse trecho pode haver outro bloco, como a coluna ao lado ou o item de fora
+/// de uma lista, e trocar para ele tiraria a alça de baixo do mouse.
+fn a_caminho(a: &H, x: f64, y: f64) -> bool {
+    let Some(b) = ALCA_B.with_borrow(Clone::clone).filter(|b| !a.hidden() && b.is_connected()) else { return false };
+    let (a, b) = (a.ret(), b.ret());
+    x >= a.left() - 6.0 && x < b.left() && y >= a.top().min(b.top()) - 6.0 && y <= a.bottom().max(b.bottom()) + 6.0
+}
 fn pos_alca(e: &MouseEvent) {
     let a = alca();
     let Some(t) = alvo(e).filter(|t| aberto() && ARRASTA.with_borrow(|a| a.is_none()) && pop_aberto().is_none() && e.buttons() == 0 && !a.contains(Some(t))) else { return };
+    if a_caminho(&a, e.client_x() as f64, e.client_y() as f64) {
+        return;
+    }
     let Some(b) = achar_bloco(e.client_x() as f64, e.client_y() as f64) else {
         if t.perto(".page").is_none() { a.set_hidden(true) }
         return;

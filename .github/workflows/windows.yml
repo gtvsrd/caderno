@@ -54,7 +54,7 @@ jobs:
         if: '!cancelled()'
         run: |
           (cd testes && npm install --no-save --no-package-lock --ignore-scripts playwright@1.63.0)
-          for c in editor bancos paginas copias queda claro celular; do node testes/ui.js target/release/caderno.exe fix saida/ui-$c $c || F=1; done; exit ${F:-0}
+          for c in alca editor bancos paginas copias queda claro celular; do node testes/ui.js target/release/caderno.exe fix saida/ui-$c $c || F=1; done; exit ${F:-0}
       - name: Importação grande pela tela
         if: '!cancelled()'
         # O disco destas máquinas é lento e varia muito: aqui, o limite só acusa uma piora grande.
